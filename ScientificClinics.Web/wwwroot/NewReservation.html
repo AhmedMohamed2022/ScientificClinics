@@ -1,0 +1,98 @@
+﻿<!DOCTYPE html>
+<html lang="ar">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        body {
+            font-family: 'Arial', sans-serif;
+            margin: 0;
+            padding: 0;
+            background-color: #f9f9f9;
+            direction: rtl;
+            text-align: center;
+        }
+
+        .email-container {
+            max-width: 600px;
+            margin: 20px auto;
+            background: #ffffff;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            padding: 20px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            text-align: right;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 20px;
+        }
+
+            .header img {
+                max-width: 120px;
+            }
+
+        .content {
+            line-height: 1.8;
+            font-size: 16px;
+            color: #333;
+        }
+
+            .content strong {
+                color: #000;
+            }
+
+        ul {
+            list-style: none;
+            padding: 0;
+        }
+
+            ul li {
+                margin: 10px 0;
+                font-size: 14px;
+            }
+
+        .footer {
+            margin-top: 20px;
+            font-size: 12px;
+            color: #888;
+            text-align: center;
+        }
+
+            .footer a {
+                color: #007bff;
+                text-decoration: none;
+            }
+
+        .signature {
+            font-weight: bold;
+            padding-top: 10px;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="email-container">
+        <div class="header">
+            <a href="https://arid.my">
+                <img src="https://arid.my/images/logo.png" alt="شعار منصة أريد">
+            </a>
+        </div>
+        <div class="content">
+            <p>تم حجز موعد جديد بواسطة: <strong>{username}</strong></p>
+            <ul>
+                <li><strong>العيادة:</strong> {clinicName}</li>
+                <li><strong>تاريخ الموعد:</strong> {date}</li>
+                <li><strong>الفترة:</strong> من الساعة {startTime} إلى الساعة {endTime}</li>
+                <li><strong>المدة:</strong> {Minutes} دقيقة</li>
+            </ul>
+            <p>
+                يمكنك الدخول إلى حسابك ومعالجة الطلب عبر الرابط التالي:
+                <a href="{link}">{link}</a>.
+            </p>
+            <p class="signature">بأطيب التحيات،<br>فريق منصة أريد</p>
+        </div>
+    </div>
+</body>
+</html>

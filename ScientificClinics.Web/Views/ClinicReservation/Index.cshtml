@@ -1,0 +1,332 @@
+﻿@model PaginatedList<ClinicReserviationDto.ClinicReserviationDtoForShow>
+
+@{
+    ViewData["Title"] = "الحجوزات";
+}
+
+<div class="flex justify-center my-4">
+    <h1 class="text-2xl md:text-xl pr-2 my-2 border-r-4 font-sans font-semi-bold border-teal-500 dark:text-gray-200">
+        الحجوزات
+    </h1>
+</div>
+
+<div class="flex flex-col m-5">
+
+    <div class=" overflow-x-auto pb-4">
+        @if (Model.Items.Count() > 0)
+        {
+
+            <div class="min-w-full inline-block align-middle">
+                <div class="overflow-hidden  border rounded-lg border-gray-300">
+
+                    <table class="table-auto min-w-full rounded-xl">
+                        <thead>
+                            <tr class="bg-gray-50">
+
+                                <th scope="col" class="p-5 text-right whitespace-nowrap text-sm leading-6 font-semibold text-gray-900 capitalize">#</th>
+                                <th scope="col" class="p-5 text-right whitespace-nowrap text-sm leading-6 font-semibold text-gray-900 capitalize">تاريخ الحجز</th>
+                                <th scope="col" class="p-5 text-right whitespace-nowrap text-sm leading-6 font-semibold text-gray-900 capitalize min-w-[150px]">العيادة</th>
+                                <th scope="col" class="p-5 text-right whitespace-nowrap text-sm leading-6 font-semibold text-gray-900 capitalize ">المدة</th>
+                                <th scope="col" class="p-5 text-right whitespace-nowrap text-sm leading-6 font-semibold text-gray-900 capitalize">التكلفة</th>
+                                <th scope="col" class="p-5 text-right whitespace-nowrap text-sm leading-6 font-semibold text-gray-900 capitalize">تاريخ الأجتماع</th>
+                                <th scope="col" class="p-5 text-right whitespace-nowrap text-sm leading-6 font-semibold text-gray-900 capitalize">طالب الخدمة</th>
+                                <th scope="col" class="p-5 text-right whitespace-nowrap text-sm leading-6 font-semibold text-gray-900 capitalize">مقدم الخدمة</th>
+                                <th scope="col" class="p-5 text-right whitespace-nowrap text-sm leading-6 font-semibold text-gray-900 capitalize">الوقت المحدد</th>
+                                <th scope="col" class="p-5 text-right whitespace-nowrap text-sm leading-6 font-semibold text-gray-900 capitalize">حالة الخدمة </th>
+                                <th scope="col" class="p-5 text-right whitespace-nowrap text-sm leading-6 font-semibold text-gray-900 capitalize"> حالة الطلب</th>
+
+                                 <th scope="col" class="p-5 text-right whitespace-nowrap text-sm leading-6 font-semibold text-gray-900 capitalize"> اجراء</th>
+
+
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-gray-300 ">
+                            @{
+                                int index = 0;
+                            }
+                            @foreach (var item in Model.Items)
+                            {
+                                <tr class="bg-white transition-all duration-500 hover:bg-gray-50">
+                                    @{
+                                        index++;
+                                    }
+                                    <td class="p-5 whitespace-nowrap text-sm leading-6 font-medium text-gray-900 ">@index</td>
+                                    <td class="p-5 whitespace-nowrap text-sm leading-6 font-medium text-gray-900">@item.ReservationDate</td>
+                                    <td class="p-5 whitespace-nowrap text-sm leading-6 font-medium text-gray-900 ">@item.ClinicName</td>
+                                    <td class="p-5 whitespace-nowrap text-sm leading-6 font-medium text-gray-900 ">@item.ConsultationTimeinMinutes</td>
+                                    <td class="p-5 whitespace-nowrap text-sm leading-6 font-medium text-gray-900 ">@item.FeesConsultationTimeinMinutes</td>
+                                    <td class="p-5 whitespace-nowrap text-sm leading-6 font-medium text-gray-900 ">@item.AppointmentDate</td>
+                                    <td class="p-5 whitespace-nowrap text-sm leading-6 font-medium text-gray-900 ">@item.Requester</td>
+                                    <td class="p-5 whitespace-nowrap text-sm leading-6 font-medium text-gray-900 ">@item.Researcher</td>
+
+                                    <td class="p-5 whitespace-nowrap text-sm leading-6 font-medium text-gray-900 ">@item.Time</td>
+                                    <td class="p-5 whitespace-nowrap text-sm leading-6 font-medium text-gray-900 ">
+                                        @if (item.ClinicReservationStatus == "Confirmed")
+                                        {
+                                            <span class="text-green-500">مكتمل</span>
+
+                                        }
+                                        else if (item.ClinicReservationStatus == "Pending")
+                                        {
+                                            <span class="text-orange-500">قيد الانتظار</span>
+
+                                        }
+                                        else
+                                        {
+                                            <span class="text-red-600">ملغى</span>
+
+                                        }
+
+                                    </td>
+                                     
+                                   @*  <td class="p-5 whitespace-nowrap text-sm leading-6 font-medium text-gray-900 ">@item.Rating</td>
+                            <td  class="p-5 whitespace text-sm leading-6 font-medium text-gray-900 ">@item.Note</td>*@
+                                    <td class="p-5 whitespace-nowrap text-sm leading-6 font-medium text-gray-900 ">
+                                        @if (item.Approved == false)
+                                        {
+                                            <p>تم رفض الطلب</p>
+                                        }
+                                        else if (item.Approved == true)
+                                        {
+                                            <p>تم قبول الطلب</p>
+                                        }
+                                        else
+                                        {
+                                            <p>فى انتظار المواقفة</p>
+                                        }
+                                    </td>
+                                    <td class="p-5 whitespace-nowrap flex text-sm leading-6 font-medium text-gray-900 ">
+                                        @if (item.ClinicReservationStatus != "Cancelled")
+                                        {
+                                            <button id="dropdownDefaultButton" data-dropdown-toggle="dropdown-@item.Id" class="text-white bg-blue-700 hover:bg-blue-800 focus:ring-4 focus:outline-none focus:ring-blue-300 font-medium rounded-lg text-sm px-5 py-2.5 text-center inline-flex items-center dark:bg-blue-600 dark:hover:bg-blue-700 dark:focus:ring-blue-800" type="button">
+                                                اجراء <svg class="w-2.5 h-2.5 ms-3" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 10 6">
+                                                    <path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m1 1 4 4 4-4" />
+                                                </svg>
+                                            </button>
+                                        }
+                                        <!-- Dropdown menu -->
+                                        <div id="dropdown-@item.Id" class="z-10 hidden bg-white divide-y divide-gray-100 rounded-lg shadow w-44 dark:bg-gray-700">
+                                            <ul class="py-2 text-sm text-gray-700 dark:text-gray-200" aria-labelledby="dropdownDefaultButton">
+
+                                                <li>
+                                                    <a asp-controller="ClinicReservation" asp-action="Details" asp-route-id="@item.Id" class="block px-4 py-2 hover:bg-gray-100 dark:hover:bg-gray-600 dark:hover:text-white">
+                                                        <i class="fa-solid fa-file text-gray-500"></i>  عرض تفاصيل
+                                                    </a>
+
+
+                                                </li>
+                                                @if (item.ClinicReservationStatus == "Pending")
+                                                {
+                                                    <li>
+                                                        <a asp-controller="ClinicReservation" asp-action="Cancel2" asp-route-Id="@item.Id" class="block px-4 py-2 hover:bg-gray-100 dark:hover:bg-gray-600 dark:hover:text-white" >
+                                                            <i class="fa-solid fa-xmark text-red-600"></i>   الغاء الحجز
+
+
+                                                        </a>
+
+
+                                                    </li>
+                                                }
+                                                @if (item.Approved==true)
+                                                {
+                                                <li>
+
+                                                        <button data-modal-target="popup-modal2" data-modal-toggle="popup-modal2" onclick="GetById1(@item.Id)"
+                                                                class="block px-4 py-2 hover:bg-gray-100 dark:hover:bg-gray-600 dark:hover:text-white" type="button">
+                                                            <i class="fa-solid fa-lock text-red-600"></i>   اغلاق مع قطع الرصيد
+                                                        </button>
+                                                    
+
+
+                                                </li>
+                                                }
+                                                @if (item.Approved == true && item.ClinicReservationStatus == "Confirmed")
+                                                {
+                                                    <li>
+
+                                                        <button data-modal-target="popup-modal3" data-modal-toggle="popup-modal3" onclick="GetById2(@item.Id)"
+                                                                class="block px-4 py-2 hover:bg-gray-100 dark:hover:bg-gray-600 dark:hover:text-white" type="button">
+                                                            <i class="fa-solid fa-lock text-red-600"></i>   اغلاق مع استرجاع الرصيد
+                                                        </button>
+
+
+
+                                                    </li>
+                                                }
+                                                
+                                            </ul>
+                                        </div>
+
+
+
+                                    </td>
+                                    
+                                </tr>
+
+
+                                 
+
+                            }
+                        </tbody>
+                    </table>
+                    <div>
+                    </div>
+                </div>
+
+            </div>
+
+           
+            <!-- Finish the Service Method1 -->
+            <div id="popup-modal2" tabindex="-1" class="hidden overflow-y-auto overflow-x-hidden fixed top-0 right-0 left-0 z-50 justify-center items-center w-full md:inset-0 h-[calc(100%-1rem)] max-h-full">
+                <div class="relative p-4 w-full max-w-md max-h-full">
+                    <div class="relative bg-white rounded-lg shadow dark:bg-gray-700">
+                        <button type="button" class="absolute top-3 end-2.5 text-gray-400 bg-transparent hover:bg-gray-200 hover:text-gray-900 rounded-lg text-sm w-8 h-8 ms-auto inline-flex justify-center items-center dark:hover:bg-gray-600 dark:hover:text-white" data-modal-hide="popup-modal2">
+                            <svg class="w-3 h-3" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 14 14">
+                                <path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m1 1 6 6m0 0 6 6M7 7l6-6M7 7l-6 6" />
+                            </svg>
+                            <span class="sr-only">Close modal</span>
+                        </button>
+                        <div class="p-4 md:p-5 text-center">
+                            <svg class="mx-auto mb-4 text-gray-400 w-12 h-12 dark:text-gray-200" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 20 20">
+                                <path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 11V6m0 8h.01M19 10a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
+                            </svg>
+                            <h3 class="mb-5 text-lg font-normal text-gray-500 dark:text-gray-400">  هل انت متأكد من انهاء الخدمة ؟</h3>
+                            <p>سيتم اغلاق الحجز مع قطع الرصيد من طالب الخدمة  </p>
+                            <form asp-action="Finish1" method="post">
+                                <input type="hidden" id="RId1" value="" name="Id" />
+                                <button data-modal-hide="popup-modal2" type="submit"
+                                        class="text-white bg-red-600 hover:bg-red-600 focus:ring-4 focus:outline-none focus:ring-red-300 dark:focus:ring-red-800 font-medium rounded-lg text-sm inline-flex items-center px-5 py-2.5 text-center">
+                                    نعم
+                                </button>
+                                <button data-modal-hide="popup-modal2" type="button"
+                                        class="py-2.5 px-5 ms-3 text-sm font-medium text-white
+focus:outline-none bg-gray-900 rounded-lg border border-gray-200 hover:bg-gray-900 hover:text-white
+focus:z-10 focus:ring-4 focus:ring-gray-100 dark:focus:ring-gray-700 dark:bg-gray-800 dark:text-gray-400 dark:border-gray-600 dark:hover:text-white dark:hover:bg-gray-700">
+                                    لا
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <!-- Finish the Service Method2 -->
+             <div id="popup-modal3" tabindex="-1" class="hidden overflow-y-auto overflow-x-hidden fixed top-0 right-0 left-0 z-50 justify-center items-center w-full md:inset-0 h-[calc(100%-1rem)] max-h-full">
+                <div class="relative p-4 w-full max-w-md max-h-full">
+                    <div class="relative bg-white rounded-lg shadow dark:bg-gray-700">
+                        <button type="button" class="absolute top-3 end-2.5 text-gray-400 bg-transparent hover:bg-gray-200 hover:text-gray-900 rounded-lg text-sm w-8 h-8 ms-auto inline-flex justify-center items-center dark:hover:bg-gray-600 dark:hover:text-white" data-modal-hide="popup-modal2">
+                            <svg class="w-3 h-3" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 14 14">
+                                <path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m1 1 6 6m0 0 6 6M7 7l6-6M7 7l-6 6" />
+                            </svg>
+                            <span class="sr-only">Close modal</span>
+                        </button>
+                        <div class="p-4 md:p-5 text-center">
+                            <svg class="mx-auto mb-4 text-gray-400 w-12 h-12 dark:text-gray-200" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 20 20">
+                                <path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 11V6m0 8h.01M19 10a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
+                            </svg>
+                            <h3 class="mb-5 text-lg font-normal text-gray-500 dark:text-gray-400">  هل انت متأكد من انهاء الخدمة ؟</h3>
+                            <p>سيتم اغلاق الحجز مع استرجاع الرصيد لطالب الخدمة  </p>
+
+                            <form asp-action="Finish2" method="post">
+                                <input type="hidden" id="RId2" value="" name="Id" />
+                                <button data-modal-hide="popup-modal3" type="submit"
+                                        class="text-white bg-red-600 hover:bg-red-600 focus:ring-4 focus:outline-none focus:ring-red-300 dark:focus:ring-red-800 font-medium rounded-lg text-sm inline-flex items-center px-5 py-2.5 text-center">
+                                    نعم
+                                </button>
+                                <button data-modal-hide="popup-modal3" type="button"
+                                        class="py-2.5 px-5 ms-3 text-sm font-medium text-white
+focus:outline-none bg-gray-900 rounded-lg border border-gray-200 hover:bg-gray-900 hover:text-white
+focus:z-10 focus:ring-4 focus:ring-gray-100 dark:focus:ring-gray-700 dark:bg-gray-800 dark:text-gray-400 dark:border-gray-600 dark:hover:text-white dark:hover:bg-gray-700">
+                                    لا
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <!-- Finish the Service Modal body 3 -->
+            <nav class="mb-4 flex justify-center space-x-4 mt-5" aria-label="Pagination">
+                @if (Model.HasPreviousPage)
+                {
+                    <a class="rounded-lg border border-teal-500 px-2 py-2 text-gray-700" href="@Url.Action("Index", new { pageIndex = Model.PageIndex - 1 })" aria-label="Previous">
+                        <span class="sr-only">Previous</span>
+                        <svg class="mt-1 h-5 w-5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                            <path fill-rule="evenodd" d="M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z" clip-rule="evenodd"></path>
+
+                        </svg>
+                    </a>
+                }
+                else
+                {
+                    <span class="rounded-lg border border-teal-500 px-2 py-2 text-gray-300">
+                        <span class="sr-only">Previous</span>
+                        <svg class="mt-1 h-5 w-5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                            <path fill-rule="evenodd" d="M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z" clip-rule="evenodd"></path>
+
+                        </svg>
+                    </span>
+                }
+
+                @for (int i = 1; i <= Model.TotalPages; i++)
+                {
+                    if (i == Model.PageIndex)
+                    {
+                        <span class="rounded-lg border border-teal-500 bg-teal-500 mr-2 px-4 py-2 text-white">@i</span>
+                    }
+                    else
+                    {
+                        <a class="rounded-lg border border-teal-500 px-4 mr-2  py-2 text-gray-700" href="@Url.Action("Index", new { pageIndex = i })">@i</a>
+                    }
+                }
+
+                @if (Model.HasNextPage)
+                {
+                    <a class="rounded-lg border border-teal-500 px-2 py-2 text-gray-700" href="@Url.Action("Index", new { pageIndex = Model.PageIndex + 1 })" aria-label="Next">
+                        <span class="sr-only">Next</span>
+                        <svg class="mt-1 h-5 w-5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                            <path fill-rule="evenodd" d="M12.707 5.293a1 1 0 010 1.414L9.414 10l3.293 3.293a1 1 0 01-1.414 1.414l-4-4a1 1 0 010-1.414l4-4a1 1 0 011.414 0z" clip-rule="evenodd"></path>
+
+                        </svg>
+                    </a>
+                }
+                else
+                {
+                    <span class="rounded-lg border border-teal-500 px-2 py-2 text-gray-300">
+                        <span class="sr-only">Next</span>
+                        <svg class="mt-1 h-5 w-5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                            <path fill-rule="evenodd" d="M12.707 5.293a1 1 0 010 1.414L9.414 10l3.293 3.293a1 1 0 01-1.414 1.414l-4-4a1 1 0 010-1.414l4-4a1 1 0 011.414 0z" clip-rule="evenodd"></path>
+
+                        </svg>
+                    </span>
+                }
+            </nav>
+
+        }
+
+        else
+        {
+
+            <partial name="_noDataFound" />
+        }
+    </div>
+</div>
+
+
+<script src="~/lib/jquery/dist/jquery.min.js"></script>
+<partial name="_ValidationScriptsPartial" />
+
+
+<script>
+    function GetId(id) {
+        $("#Id").val(id);
+    }
+
+    function GetLink(link) {
+        $("#course-url").val(link);
+    }
+    function GetById1(id) {
+        $("#RId1").val(id);
+    }
+    function GetById2(id) {
+        $("#RId2").val(id);
+    }
+</script>

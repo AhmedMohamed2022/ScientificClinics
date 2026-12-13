@@ -1,0 +1,155 @@
+﻿ @model ClinicDtoForUpdate
+
+@{
+    ViewData["Title"] = "تعديل";
+    var imageUrl = (Model.ImageUrl == "") ?
+        StaticUrls.ImageBaseUrl + "/helpers/noImage.jpg" : (StaticUrls.ImageBaseUrl + "/clinic/" + (Model.ImageUrl));
+
+}
+
+
+
+<div class="flex justify-right m-2">
+    <h1 class="text-xl md:text-3xl pr-2 my-2 border-r-4 font-sans font-semi-bold border-teal-500 dark:text-gray-200">
+         تعديل عيادة علمية 
+    </h1>
+</div>
+
+<div class="flex items-center justify-center">
+    <div class="w-50  bg-white">
+        <form asp-action="Edit" asp-route-id="@Model.Id" class="py-6 px-9" enctype="multipart/form-data">
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <div class="mb-5">
+                    <div class="mb-5  ">
+                        <label asp-for="Name" class="after:content-['*'] after:ml-0.5 after:text-red-500 mb-3 block text-base font-medium text-[#07074D]">
+                            اسم العيادة
+                        </label>
+                        <input type="text" asp-for="Name" class=" w-full rounded-md border border-[#e0e0e0] bg-white py-2 px-6 text-base font-medium text-[#6B7280] outline-none focus:border-[#6A64F1] focus:shadow-md" />
+                        <span asp-validation-for="Name" class="text-red-500"></span>
+                    </div>
+                    <div class="mb-5 ">
+                        <label asp-for="Fees" class="after:content-['*'] after:ml-0.5 after:text-red-500 mb-3 block text-base font-medium text-[#07074D]">
+                            التكلفة (مقابل 30 دقيقة)
+                        </label>
+                        <input type="number" step="any" asp-for="Fees" class="w-full rounded-md border border-[#e0e0e0] bg-white py-2 px-6 text-base font-medium text-[#6B7280] outline-none focus:border-[#6A64F1] focus:shadow-md" />
+                        <span asp-validation-for="Fees" class="text-red-500"></span>
+                    </div>
+                    <div class="mb-5 ">
+                        <label asp-for="ClinicCategoryId" class="after:content-['*'] after:ml-0.5 after:text-red-500 mb-3 block text-base font-medium text-[#07074D]">
+                            القسم
+                        </label>
+                        <select asp-for="ClinicCategoryId" onchange="GetSubCategory(this.value)" asp-items="ViewBag.clinicCategoryLst" class="select select-bordered w-full block appearance-none bg-white border border-[#e0e0e0] text-gray-700 py-3 px-4 pr-8 rounded leading-tight focus:outline-none focus:border-blue-500">
+                            <option disabled selected>اختر القسم </option>
+                        </select>
+                        <span asp-validation-for="ClinicCategoryId" class="text-red-500"></span>
+                    </div>
+                    <div class="mb-5">
+                        <label asp-for="ImageFile" class="after:content-['*'] after:ml-0.5 after:text-red-500 mb-3 block text-base font-medium text-[#07074D]">
+                            الصوره
+                        </label>
+                        <input type="file" asp-for="ImageFile" lang="ar" class="w-full rounded-md border border-[#e0e0e0] bg-white py-2 px-6 text-base font-medium text-[#6B7280] outline-none focus:border-[#6A64F1] focus:shadow-md" accept="image/*" onchange="previewImage(event)" />
+                        <span asp-validation-for="ImageFile" class="text-red-500"></span>
+                    </div>
+
+                </div>
+
+                <div class="mb-5">
+                    <div class="mb-5 ">
+                        <label asp-for="Mobile" class="after:content-['*'] after:ml-0.5 after:text-red-500 mb-3 block text-base font-medium text-[#07074D]">
+                            رقم الهاتف
+                        </label>
+                        <input type="text" asp-for="Mobile" class="w-full rounded-md border border-[#e0e0e0] bg-white py-2 px-6 text-base font-medium text-[#6B7280] outline-none focus:border-[#6A64F1] focus:shadow-md" />
+                        <span asp-validation-for="Mobile" class="text-red-500"></span>
+
+
+                    </div>
+                    <div class="mb-5 ">
+                        <label asp-for="FeesBeforeDiscount" class="mb-3 block text-base font-medium text-[#07074D]">
+                            التكلفة بعد الخصم (اختيارى)
+                        </label>
+                        <input type="number" step="any" asp-for="FeesBeforeDiscount" class="w-full rounded-md border border-[#e0e0e0] bg-white py-2 px-6 text-base font-medium text-[#6B7280] outline-none focus:border-[#6A64F1] focus:shadow-md" />
+
+                    </div>
+                    <div class="mb-5 ">
+                        <label asp-for="ClinicSubCategoryId" class="after:content-['*'] after:ml-0.5 after:text-red-500 mb-3 block text-base font-medium text-[#07074D]">
+                            القسم الفرعى
+                        </label>
+                        <select asp-for="ClinicSubCategoryId" id="SubCategories" asp-items="ViewBag.clinicSubCategoryLst" class="select select-bordered w-full block appearance-none bg-white border border-[#e0e0e0] text-gray-700 py-3 px-4 pr-8 rounded leading-tight focus:outline-none focus:border-blue-500">
+                            <option disabled selected>اختر القسم الفرعى</option>
+                             
+                        </select>
+                        <span asp-validation-for="ClinicSubCategoryId" class="text-red-500"></span>
+                    </div>
+                    <div class="mb-5">
+                        <label asp-for="Description" class="after:content-['*'] after:ml-0.5 after:text-red-500 mb-3 block text-base font-medium text-[#07074D]">
+                            الوصف
+                        </label>
+                        <textarea asp-for="Description" class="w-full rounded-md border border-[#e0e0e0] bg-white py-2 px-6 text-base font-medium text-[#6B7280] outline-none focus:border-[#6A64F1] focus:shadow-md"></textarea>
+                        <span asp-validation-for="Description" class="text-red-500"></span>
+                    </div>
+
+                </div>
+            </div>
+
+            <button class="hover:shadow-form  rounded-md bg-teal-500 py-3 px-8 text-center text-base font-semibold text-white outline-none">
+                حفظ
+            </button>
+            <a class="hover:shadow-form rounded-md bg-gray-500 py-3 px-8 text-center text-base font-semibold text-white outline-none"
+               href="@Url.Action("Get", new { pageIndex = 1 })">
+                العودة الى القائمة الرئيسية
+            </a>
+        </form>
+        <div class="ml-4">
+            <img id="imagePreview" src="@imageUrl" alt="Image Preview" class="hidden w-64 h-64 border rounded-md" />
+        </div>
+
+    </div>
+</div>
+
+
+
+  
+
+@section Scripts {
+    <partial name="_ValidationScriptsPartial" />
+
+    <script>
+        function previewImage(event) {
+            const file = event.target.files[0];
+            const preview = document.getElementById('imagePreview');
+
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = function (e) {
+                    preview.src = e.target.result;
+                    preview.classList.remove('hidden');
+                };
+                reader.readAsDataURL(file);
+            } else {
+                preview.src = '#';
+                preview.classList.add('hidden');
+            }
+        }
+
+        function GetSubCategory(id) {
+            $.ajax({
+                url: '/Clinic/GetSubCatByMainCatID?MainCatId=' + id,
+                type: 'GET',
+                data: {},
+                success: function (data) {
+                    var breedDropdown = $('#SubCategories');
+                    breedDropdown.empty(); // Clear existing options
+                    breedDropdown.append('<option selected disabled value="0">اختر القسم الفرعى</option>');
+
+                    $.each(data, function (index, subCategory) {
+                        breedDropdown.append('<option value="' + subCategory.id + '">' + subCategory.name + '</option>');
+                    });
+                },
+                error: function (error) {
+                    console.error("Error fetching Sub Categories:", error);
+                }
+            });
+        }
+    </script>
+}
+ 

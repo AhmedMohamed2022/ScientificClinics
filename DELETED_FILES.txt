@@ -1,0 +1,5 @@
+ScientificClinics.Web/Controllers/DeshboardController.cs
+ScientificClinics.Web/ScaffoldingReadMe.txt
+ScientificClinics.Web/Views/ClinicReservation/Room.cshtml
+ScientificClinics.Web/Views/Deshboard
+ScientificClinics.Web/Views/Meeting/Index.cshtml

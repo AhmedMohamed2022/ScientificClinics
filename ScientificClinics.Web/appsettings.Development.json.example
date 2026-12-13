@@ -1,0 +1,16 @@
+{
+  "Logging": {
+    "LogLevel": {
+      "Default": "Information",
+      "Microsoft.AspNetCore": "Warning"
+    }
+  },
+  "ConnectionStrings": {
+    "ScientificClinicsConnection": "Server=.;Database=ScientificClinicsDb;Trusted_Connection=True;TrustServerCertificate=True;"
+  },
+  "JwtSettings": {
+    "Issuer": "ScientificClinicsIssuer",
+    "Audience": "ScientificClinicsAudience",
+    "ExpiryMinutes": 30
+  }
+}

@@ -1,0 +1,74 @@
+﻿@using Microsoft.AspNetCore.Identity
+@using ScientificClinics.Domain.Entities;
+@using System.Security.Claims;
+@inject UserManager<ApplicationUser> userManager;
+
+@{
+    var id = @User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+    var CurrentUser = await userManager.FindByIdAsync(id);
+    var imageUrl = (StaticUrls.ImageBaseUrl + "users/" + CurrentUser?.ProfileImage);
+
+
+}
+@inject SignInManager<ApplicationUser> _SignInManager
+@inject UserManager<ApplicationUser> UserManager
+
+@if (_SignInManager.IsSignedIn(User))
+{  
+        <button type="button" class="flex text-sm bg-gray-800 rounded-full md:me-0 focus:ring-4 focus:ring-gray-300 dark:focus:ring-gray-600" id="user-menu-button" aria-expanded="false" data-dropdown-toggle="user-dropdown" data-dropdown-placement="bottom">
+            <span class="sr-only">Open user menu</span>
+        <img class="w-8 h-8 rounded-full" src="@imageUrl" alt="user photo">
+        </button>
+        <span class="ms-3">@CurrentUser?.ArName</span>
+        <!-- Dropdown menu -->
+        <div class="z-50 hidden my-4 text-base list-none bg-white divide-y divide-gray-100 rounded-lg shadow dark:bg-gray-700 dark:divide-gray-600" id="user-dropdown">
+            <div class="px-4 py-3">
+            <span class="block text-sm text-gray-900 dark:text-white">@CurrentUser?.ArName</span>
+            <span class="block text-sm  text-gray-500 truncate dark:text-gray-400">@CurrentUser?.Email</span>
+            </div>
+            <ul class="py-2" aria-labelledby="user-menu-button">
+           
+                <li>
+                <a asp-action="Profile" asp-controller="Account" asp-route-userId="@User.FindFirst(ClaimTypes.NameIdentifier)?.Value" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-600 dark:text-gray-200 dark:hover:text-white">الأعدادات</a>
+                </li>
+               
+                <li>
+                <form asp-action="Logout" asp-controller="Account">
+                    <button type="submit" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-600 dark:text-gray-200 dark:hover:text-white">تسجيل خروج</button>
+                    </form>
+                 </li>
+            </ul>
+        </div>
+            
+ }
+else
+{
+    <ul class="flex flex-col font-medium p-4 md:p-0 mt-4 border border-gray-100 rounded-lg bg-gray-50 md:space-x-8 rtl:space-x-reverse md:flex-row md:mt-0 md:border-0 md:bg-white dark:bg-gray-800 md:dark:bg-gray-900 dark:border-gray-700">
+        <li>
+            <a asp-action="Login" asp-controller="Account"
+               class="text-white bg-teal-700 hover:bg-teal-800 focus:ring-4 focus:outline-none focus:ring-teal-300 font-medium rounded-lg
+                text-sm px-4 py-2 text-center dark:bg-teal-600 dark:hover:bg-teal-700 dark:focus:ring-teal-800">
+                تسجيل دخول
+
+            </a>
+        </li>
+
+    </ul>
+ 
+    
+        
+     
+            
+         
+}
+
+
+
+<script src="~/lib/jquery/dist/jquery.min.js" > </script>
+
+<script>
+
+   function openMenu(){
+    $("#Menu").toggleClass("hidden");
+    }
+</script>

@@ -1,0 +1,38 @@
+﻿@model ClinicCategoryDtoForShow
+
+@{
+    ViewData["Title"] = "تفاصيل";
+    string imageUrl = StaticUrls.ImageBaseUrl + "/clinicCategory";
+    string imageUrlEmpty = StaticUrls.ImageBaseUrl + "/helpers/noImage.jpg";
+}
+<div class="flex justify-center my-4">
+    <h1 class="text-2xl md:text-xl pr-2 my-2 border-r-4 font-sans font-semi-bold border-teal-500 dark:text-gray-200">
+        @Model.Name
+
+    </h1>
+</div>
+<div class="max-w-md mx-auto bg-white rounded-xl shadow-md mb-3 overflow-hidden md:max-w-2xl">
+    <div class="md:flex">
+        <div class="md:shrink-0">
+            <img class="h-48 w-full object-cover md:h-full md:w-48"
+                 src="@((string.IsNullOrEmpty(Model.ImageUrl) ? imageUrlEmpty : $"{StaticUrls.ImageBaseUrl}clinicCategory/{Model.ImageUrl}") )"
+                 alt="Cateagory image">
+            >
+        </div>
+        <div class="p-8">
+            <div class="uppercase tracking-wide text-sm text-teal-500 font-semibold">
+                @Model.Name
+            </div>
+            @*    <a href="#" class="block mt-1 text-lg leading-tight font-medium text-black hover:underline">
+            Incredible
+            accommodation for your team
+            </a> *@
+            <p class="mt-2 text-slate-500">
+                @Model.Description
+            </p>
+        </div>
+    </div>
+</div>
+
+<div>
+</div>

@@ -1,0 +1,203 @@
+﻿@using Microsoft.AspNetCore.Identity
+@using ScientificClinics.Domain.Entities;
+@using ScientificClinics.Application.ClinicReservationService;
+@inject SignInManager<ApplicationUser> _signInManager ;
+ @inject IclinicReservationService ClinicReservationService
+@{
+    int newReservationsCount = 0;
+    if (User.Identity.IsAuthenticated)
+    {
+     var userId = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+
+        newReservationsCount = ClinicReservationService.GetNewReservation(userId);
+    }
+}
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] - العيادات العلمية</title>
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+    <link rel="stylesheet" href="~/css/styles.css" asp-append-version="true" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/toastr.js/latest/css/toastr.min.css" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.6.0/css/all.min.css" integrity="sha512-Kc323vGBEqzTmouAECnVceyQqyqdsSiqLQISBL29aUW4U/M7pSPA/gEUZQqv1cwx4OnYxTxve5UMg5GT6L4JJg==" crossorigin="anonymous" referrerpolicy="no-referrer" />
+  </head>
+<body>
+    <partial name="_MessagePartial" />
+    <nav class=" p-3 bg-white shadow-md border-b border-gray-100">
+        <div class="max-w-screen-xl flex flex-wrap items-center justify-between mx-auto p-4">
+            <a href="https://portal.arid.my/" class="flex items-center space-x-3 rtl:space-x-reverse">
+                <img src="https://arid.my/images/logo.png" class="h-8" alt="Flowbite Logo" />
+             </a>
+            <div class="flex items-center md:order-2 space-x-3 md:space-x-0 rtl:space-x-reverse">
+                <partial name="_LoginPartial" />
+
+                <button data-collapse-toggle="navbar-user" type="button" class="inline-flex items-center p-2 w-10 h-10 justify-center text-sm text-gray-500 rounded-lg md:hidden hover:bg-gray-100 focus:outline-none focus:ring-2 focus:ring-gray-200 dark:text-gray-400 dark:hover:bg-gray-700 dark:focus:ring-gray-600" aria-controls="navbar-user" aria-expanded="false">
+                    <span class="sr-only">Open main menu</span>
+                    <svg class="w-5 h-5" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 17 14">
+                        <path stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M1 1h15M1 7h15M1 13h15" />
+                    </svg>
+                </button>
+            </div>
+           
+            <div class="items-center justify-between hidden w-full md:flex md:w-auto md:order-1" id="navbar-user">
+                <ul class="flex flex-col font-medium p-4 md:p-0 mt-4 border border-gray-100 rounded-lg bg-gray-50 md:space-x-8 rtl:space-x-reverse md:flex-row md:mt-0 md:border-0 md:bg-white dark:bg-gray-800 md:dark:bg-gray-900 dark:border-gray-700">
+                    <li>
+                        <a asp-controller="Home" asp-action="Index"
+                           class="block py-2 px-3 text-white bg-teal-500 rounded md:bg-transparent md:text-teal-700 md:p-0 md:dark:text-teal-500" aria-current="page">
+                            الرئيسية
+                        </a>
+                    </li>
+                    @if (User.IsInRole("Admin"))
+                    {
+                        <li>
+                            <a asp-controller="ClinicCategory" asp-action="Index"
+                               class="block py-2 px-3 text-gray-900 rounded hover:bg-gray-100 md:hover:bg-transparent md:hover:text-teal-700 md:p-0 dark:text-white md:dark:hover:text-blue-500 dark:hover:bg-gray-700 dark:hover:text-white md:dark:hover:bg-transparent dark:border-gray-700">الأقسام</a>
+                        </li>
+                        <li>
+                            <a asp-controller="User" asp-action="Index"
+                               class="block py-2 px-3 text-gray-900 rounded hover:bg-gray-100 md:hover:bg-transparent md:hover:text-teal-700 md:p-0 dark:text-white md:dark:hover:text-blue-500 dark:hover:bg-gray-700 dark:hover:text-white md:dark:hover:bg-transparent dark:border-gray-700">ادارة المستخدمين</a>
+                        </li>
+                        <li>
+                            <a asp-controller="Clinic" asp-action="Index" class="block py-2 px-3 text-gray-900 rounded hover:bg-gray-100 md:hover:bg-transparent md:hover:text-teal-700 md:p-0 dark:text-white md:dark:hover:text-blue-500 dark:hover:bg-gray-700 dark:hover:text-white md:dark:hover:bg-transparent dark:border-gray-700">العيادات العلمية</a>
+                        </li>
+                        <li>
+                            <a asp-controller="ClinicReservation" asp-action="Index" class="block py-2 px-3 text-gray-900 rounded hover:bg-gray-100 md:hover:bg-transparent md:hover:text-teal-700 md:p-0 dark:text-white md:dark:hover:text-teal-500 dark:hover:bg-gray-700 dark:hover:text-white md:dark:hover:bg-transparent dark:border-gray-700">الحجوزات</a>
+                        </li>
+                    }
+                    else
+                    {
+                        <li>
+                            <a asp-controller="Clinic" asp-action="Get" class="block py-2 px-3 text-gray-900 rounded hover:bg-gray-100 md:hover:bg-transparent md:hover:text-teal-700 md:p-0 dark:text-white md:dark:hover:text-blue-500 dark:hover:bg-gray-700 dark:hover:text-white md:dark:hover:bg-transparent dark:border-gray-700">عياداتى</a>
+                        </li>
+                        <li>
+                            <a asp-controller="ClinicReservation" asp-action="Get" class="block py-2 px-3 text-gray-900 rounded hover:bg-gray-100 md:hover:bg-transparent md:hover:text-teal-700 md:p-0 dark:text-white md:dark:hover:text-teal-500 dark:hover:bg-gray-700 dark:hover:text-white md:dark:hover:bg-transparent dark:border-gray-700">
+                                @if (newReservationsCount > 0)
+                                {
+                                    <span class="inline-flex items-center justify-center w-4 h-4 ms-2 text-xs font-semibold text-white-800 bg-red-200 rounded-full">
+                                        @newReservationsCount
+                                    </span>
+                                }
+                                حجوزاتى
+                            </a>
+                        </li>
+                    }
+                     
+                   
+ 
+                </ul>
+
+            </div>
+        </div>
+    </nav>
+  
+   
+
+    <div class="container-fluid">
+        <main role="main" class="pb-3">
+            @RenderBody()
+        </main>
+    </div>
+    <footer class="bg-gray-900 text-gray-200">
+        <div class="container mx-auto px-4 py-10">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
+                <!-- Logo and Description -->
+                <div>
+                   
+                    <h2 class="text-xl font-semibold text-white border-b-2 border-teal-500 pb-2 mb-4">أريد</h2>
+                    <p class="text-gray-400 text-sm mt-4">
+                        منصة "أُريد" هي مؤسسة غير ربحية يمكن التسجيل فيها مجاناً لتحقيق أهداف علمية مُتعددة الأوجه، وقد تم إنشاؤها من قبل عدد من الباحثين والخبراء من المهتمين بشؤون تطوير قدرات وطاقات وإمكانات البحث العلمي.
+                    </p>
+                </div>
+
+                <!-- Company Links -->
+                <div>
+                    <h2 class="text-xl font-semibold text-white border-b-2 border-teal-500 pb-2 mb-4">شركة</h2>
+                    <ul class="space-y-3 text-gray-400">
+                        <li><a href="#" class="hover:text-teal-400">من نحن ؟</a></li>
+                        <li><a href="#" class="hover:text-teal-400">السياسات والأحكام</a></li>
+                        <li><a href="#" class="hover:text-teal-400">الخصوصية</a></li>
+                        <li><a href="#" class="hover:text-teal-400">تواصل معنا</a></li>
+                    </ul>
+                </div>
+
+                <!-- Social Media Links -->
+                <div>
+                    <h2 class="text-xl font-semibold text-white border-b-2 border-teal-500 pb-2 mb-4">تواصل معنا</h2>
+                    <div class="flex space-x-4">
+                        <ul class="space-y-3 text-gray-400">
+                            <li class="flex">
+    
+                                    <a href="https://www.facebook.com/Arabresearcherid/?ref=bookmarks" target="_blank" class="text-white hover:text-teal-400">
+                                        <svg class="h-5 w-5 fill-current" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512">
+                                            <path d="M279.14 288l14.22-92.66h-88.91v-60.13c0-25.35 12.42-50.06 52.24-50.06h40.42V6.26S260.43 0 225.36 0c-73.22 0-121.08 44.38-121.08 124.72v70.62H22.89V288h81.39v224h100.17V288z" />
+                                        </svg>
+                                    </a>
+                                 الصفحة الرئيسية للفيس بوك
+                            </li>
+                            <li class="flex">
+                                <a href="https://x.com/i/flow/login?redirect_after_login=%2Fresearcherid" target="_blank" class="text-white hover:text-teal-400">
+                                    <svg class="h-5 w-5 fill-current" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+                                        <path d="M459.37 151.716c.325 4.548.325 9.097.325 13.645 0 138.72-105.583 298.558-298.558 298.558-59.452 0-114.68-17.219-161.137-47.106 8.447.974 16.568 1.299 25.34 1.299 49.055 0 94.213-16.568 130.274-44.832-46.132-.975-84.792-31.188-98.112-72.772 6.498.974 12.995 1.624 19.818 1.624 9.421 0 18.843-1.3 27.614-3.573-48.081-9.747-84.143-51.98-84.143-102.985v-1.299c13.969 7.797 30.214 12.67 47.431 13.319-28.264-18.843-46.781-51.005-46.781-87.391 0-19.492 5.197-37.36 14.294-52.954 51.655 63.675 129.3 105.258 216.365 109.807-1.624-7.797-2.599-15.918-2.599-24.04 0-57.828 46.782-104.934 104.934-104.934 30.213 0 57.502 12.67 76.67 33.137 23.715-4.548 46.456-13.32 66.599-25.34-7.798 24.366-24.366 44.833-46.132 57.827 21.117-2.273 41.584-8.122 60.426-16.243-14.292 20.791-32.161 39.308-52.628 54.253z" />
+                                    </svg>
+                                </a>
+                                 الصفحة الرئيسية  لتويتر
+
+                            </li>
+                            <li class="flex">
+                                <a href="https://www.youtube.com/channel/UCI9Zuu_mmOEiDvm2dJRyNRQ" target="_blank" class="text-white hover:text-teal-400">
+                                    <svg class="h-5 w-5 fill-current" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512">
+                                        <path d="M549.655 124.083c-6.281-23.65-24.787-42.276-48.284-48.597C458.781 64 288 64 288 64S117.22 64 74.629 75.486c-23.497 6.322-42.003 24.947-48.284 48.597-11.412 42.867-11.412 132.305-11.412 132.305s0 89.438 11.412 132.305c6.281 23.65 24.787 41.5 48.284 47.821C117.22 448 288 448 288 448s170.78 0 213.371-11.486c23.497-6.321 42.003-24.171 48.284-47.821 11.412-42.867 11.412-132.305 11.412-132.305s0-89.438-11.412-132.305zm-317.51 213.508V175.185l142.739 81.205-142.739 81.201z" />
+                                    </svg>
+                                </a>
+                                 الصفحة الرئيسية  لليوتيوب
+
+                            </li>
+                            <li class="flex">
+                                <a href="https://www.tiktok.com/" target="_blank" class="text-white hover:text-teal-400">
+                                    <svg class="h-5 w-5 fill-current" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512">
+                                        <path d="M448,209.3v-52.6c-28.5,0-56.5-9.5-79.5-26.4c-17.4-13-30.7-30.3-38.7-49.8C319.1,66.4,316,48.4,316,30.3h-56.1v272.4c0,24.2-9.8,46.3-27.5,62.7c-17.6,16.4-41.5,25.4-66.4,24.7c-47.8-1.5-86.2-41.3-86.2-89.2c0-49.2,39.7-89.3,88.4-89.3c4.6,0,9.1,0.4,13.6,1.2v-64.2c-4.5-0.4-9.1-0.6-13.6-0.6c-45.6,0-88.4,17.7-120.6,49.9c-32.3,32.2-49.9,75-49.9,120.6c0,92.8,74.2,171.1,167.2,176c2.6,0.1,5.3,0.2,7.9,0.2c41.3,0,80.7-15.6,111.2-44c32.2-29.5,50.8-70.7,50.8-114.3v-97.8C389.3,201.8,418.8,205.9,448,209.3z" />
+                                    </svg>
+                                </a>
+                                الصفحة الرئيسية  للتيك توك
+
+                            </li>
+                        </ul>
+                       
+                       
+                       
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Bottom Section -->
+        <div class="bg-teal-500 py-4">
+            <div class="container mx-auto text-center text-sm text-gray-100">
+                <div class="flex justify-between">
+                    <div>
+                        جميع الحقوق محفوظة © <span id="currentYear"></span> أريد
+                    </div>
+                    <div>
+                        صنع بواسطة أريد
+                    </div>
+                </div>
+            </div>
+        </div>
+    </footer>
+
+  
+ <script src="https://cdn.jsdelivr.net/npm/flowbite@2.5.2/dist/flowbite.min.js"></script>
+
+    <script src="~/lib/jquery/dist/jquery.min.js"></script>
+    <script src="~/lib/bootstrap/dist/js/bootstrap.js"></script>
+    <script src="~/lib/bootstrap/dist/js/bootstrap.min.js"></script>
+    <script src="~/js/site.js" asp-append-version="true"></script>
+
+
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

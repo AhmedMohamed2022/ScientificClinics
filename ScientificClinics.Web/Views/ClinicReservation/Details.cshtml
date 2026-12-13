@@ -1,0 +1,88 @@
+﻿@model ClinicReserviationDto.ClinicReserviationDtoForShow;
+@* <!DOCTYPE html>
+<html lang="en"> *@
+@* <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Clinic Reservation</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head> *@
+<body class="bg-gray-100">
+    <div class="max-w-4xl mx-auto mt-10 bg-white shadow-md rounded-lg">
+        <div class="bg-teal-500 text-white text-center py-4 rounded-t-lg">
+            <h1 class="text-xl font-bold">تفاصيل حجز عيادة علمية</h1>
+        </div>
+        <div class="p-6 space-y-4">
+            <!-- Reservation Details -->
+            <div>
+                <h2 class="text-lg font-bold text-gray-700">معلومات الحجز</h2>
+                <div class="mt-2 text-sm text-gray-600">
+                    <p><span class="font-semibold">تاريخ الحجز:</span> @Model.ReservationDate</p>
+                    <p><span class="font-semibold">تاريخ الموعد :</span> @Model.AppointmentDate</p>
+                    <p>
+                        <span class="font-semibold">الحالة:</span>
+                        @if (Model.ClinicReservationStatus == "Confirmed")
+                        {
+                            <span class="text-green-500">مكتمل</span>
+
+                        }
+                        else if (Model.ClinicReservationStatus == "Pending")
+                        {
+                            <span class="text-orange-500">قيد الانتظار</span>
+
+                        }
+                        else
+                        {
+                            <span class="text-red-600">ملغى</span>
+
+                        }
+                    </p>
+                </div>
+            </div>
+
+            <!-- Clinic Details -->
+            <div>
+                <h2 class="text-lg font-bold text-gray-700">معلومات صاحب العيادة </h2>
+                <div class="mt-2 text-sm text-gray-600">
+                    <p><span class="font-semibold">اسم العيادة:</span> @Model.ClinicName</p>
+                    <p><span class="font-semibold">صاحب العيادة:</span> @Model.Researcher</p>
+                    <p><span class="font-semibold">البريد الألكترونى:</span> @Model.ResearcherEmail</p>
+                    <p><span class="font-semibold"> رقم الهاتف:</span>@Model.ResearcherPhone</p>
+                </div>
+            </div>
+
+            <!-- Patient Details -->
+            <div>
+                <h2 class="text-lg font-bold text-gray-700">معلومات طالب الخدمة</h2>
+                <div class="mt-2 text-sm text-gray-600">
+                    <p><span class="font-semibold">طالب الخدمة:</span> @Model.Requester</p>
+                    <p><span class="font-semibold">البريد الألكترونى:</span> @Model.RequesterEmail</p>
+                    <p><span class="font-semibold">رقم الهاتف:</span>@Model.RequesterPhone</p>
+                </div>
+            </div>
+
+            <!-- Complaints Details -->
+            <div>
+                <h2 class="text-lg font-bold text-gray-700">الشكاوى</h2>
+                <div class="mt-2 text-sm text-gray-600">
+                    <p><span class="font-semibold">الشكوة الخاصة بطالب الخدمة:</span>@Model.PatientComplaints</p>
+                    <p><span class="font-semibold">الشكوة الخاصة بصاحب العيادة :</span>@Model.ProviderComplaints</p>
+                </div>
+            </div>
+
+            <!-- Consultation Details -->
+            <div>
+                <h2 class="text-lg font-bold text-gray-700">تفاصيل الأستشارة</h2>
+                <div class="mt-2 text-sm text-gray-600">
+                    <p><span class="font-semibold">تكلفة الأستشارة:</span>@Model.FeesConsultationTimeinMinutes دولار</p>
+                    <p><span class="font-semibold">الوقت المحدد :</span>@Model.ConsultationTimeinMinutes دقيقة</p>
+                </div>
+            </div>
+        </div>
+        <div class="bg-gray-200 text-center py-3 rounded-b-lg">
+@*             <p class="text-sm text-gray-600">&copy; 2025 Clinic Management System</p>
+ *@        </div>
+    </div>
+</body>
+@* </html>
+ *@

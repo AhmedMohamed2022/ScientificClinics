@@ -1,0 +1,257 @@
+﻿@model ClinicReserviationDto.ClinicReserviationDtoForAdd
+
+     <style >
+    /* تحديد نمط التاريخ غير المسموح */
+    .disabled-day {
+        pointer-events: none;
+        color: #ccc;
+        background-color: #f9f9f9;
+    }
+
+    .valid-day {
+        color: #000;
+        background-color: #c8e6c9;
+    }
+</style>
+ @{
+    ViewData["Title"] = "انشاء";
+}
+<div class="flex justify-center m-2">
+    <h1 class="text-xl md:text-3xl pr-2 my-2 text-c border-r-4 font-sans font-semi-bold border-teal-500 dark:text-gray-200">
+       حجز جديد
+    </h1>
+</div>
+<!-- component -->
+<div class="flex items-center justify-center">
+    <div class="w-full max-w-[550px] bg-white">
+        <form asp-action="Create" class="py-6 px-9" enctype="multipart/form-data">
+         
+            <div class="mb-5">
+                <label asp-for="AppointmentDate" class="after:content-['*'] after:ml-0.5 after:text-red-500 mb-3 block text-base font-medium text-[#07074D]">
+                    تاريخ الموعد
+                </label>
+                <input type="date" id="dateInput" onchange="DispayData(this.value)"  value="data." asp-for="AppointmentDate" class="w-full rounded-md border border-[#e0e0e0] bg-white py-2 px-6 text-base font-medium text-[#6B7280] outline-none focus:border-[#6A64F1] focus:shadow-md" />
+                <span asp-validation-for="AppointmentDate" class="text-red-500"></span>
+                <input type="hidden" asp-for="@Model.ClinicId" />
+                <input type="hidden" asp-for="@Model.ClinicFees" />
+            </div>
+            <div id="data" class="hidden">
+                <div class="mb-5">
+                    <label asp-for="ConsultationTimeinMinutes"  class="after:content-['*'] after:ml-0.5 after:text-red-500 mb-3 block text-base font-medium text-[#07074D]">
+                        الوقت اللازم
+                    </label>
+                    <select asp-for="ConsultationTimeinMinutes" id="ConsultationTimeinMinutes" onchange="getDay(@Model.AppointmentDate,this.value)" class="select select-bordered w-full block appearance-none bg-white border border-[#e0e0e0] text-gray-700 py-3 px-4 pr-8 rounded leading-tight focus:outline-none focus:border-blue-500">
+                        <option disabled selected value=""> اخترالوقت اللازم</option>
+                        <option value="30">30 دقيقة</option>
+                        <option value="60">60 دقيقة</option>
+                        <option value="90">90 دقيقة</option>
+                        <option value="120">120 دقيقة</option>
+                    </select>
+                    <span asp-validation-for="ConsultationTimeinMinutes" class="text-red-500"></span>
+                </div>
+                <div class="mb-5">
+                    <label asp-for="FeesConsultationTimeinMinutes" class="after:content-['*'] after:ml-0.5 after:text-red-500 mb-3 block text-base font-medium text-[#07074D]">
+                        التكلفة
+                    </label>
+                    <input type="text" id="Fees" readonly asp-for="FeesConsultationTimeinMinutes" class="w-full rounded-md border border-[#e0e0e0] bg-white py-2 px-6 text-base font-medium text-[#6B7280] outline-none focus:border-[#6A64F1] focus:shadow-md" />
+                    <span asp-validation-for="FeesConsultationTimeinMinutes" class="text-red-500"></span>
+                </div>
+                <div class="mb-5">
+                    @*  <label  class="after:content-['*'] after:ml-0.5 after:text-red-500 mb-3 block text-base font-medium text-[#07074D]">
+                    اختر الميعاد المناسب
+                    </label> *@
+                    <div id="Times" class="select select-bordered w-full block appearance-none bg-white border border-[#e0e0e0] text-gray-700    rounded leading-tight focus:outline-none focus:border-blue-500">
+                        @* @if (ViewBag.Times != null)
+                        {
+                        @foreach (var item in ViewBag.Times)
+                        {
+                        <div class="flex items-center mb-4">
+                        @if (Model.StartTime != null && Model.StartTime == item.start && Model.EndTime == item.end)
+                        {
+                        <input id="default-radio-1" checked  type="radio" onchange="SetTime('@item.start', '@item.end')" name="default-radio" class="w-4 h-4 text-blue-600 bg-gray-100 border-gray-300 focus:ring-blue-500 dark:focus:ring-blue-600 dark:ring-offset-gray-800 focus:ring-2 dark:bg-gray-700 dark:border-gray-600">
+                        <label for="default-radio-1" class="ms-2 text-sm font-medium text-gray-900 dark:text-gray-300">من @item.start إلى @item.end</label>
+
+                        }
+                        else
+                        {
+                        <input id="default-radio-1" type="radio" onchange="SetTime('@item.start', '@item.end')" name="default-radio" class="w-4 h-4 text-blue-600 bg-gray-100 border-gray-300 focus:ring-blue-500 dark:focus:ring-blue-600 dark:ring-offset-gray-800 focus:ring-2 dark:bg-gray-700 dark:border-gray-600">
+                        <label for="default-radio-1" class="ms-2 text-sm font-medium text-gray-900 dark:text-gray-300">من @item.start إلى @item.end</label>
+                        }
+                        </div>
+                        }
+                        } *@
+
+                    </div>
+                    <div>
+                        <input type="hidden" asp-for="StartTime" id="Start" />
+                        <input type="hidden" asp-for="EndTime" id="End" />
+                        <span asp-validation-for="StartTime" class="text-red-500"></span>
+                    </div>
+
+                </div>
+
+
+            </div>
+           
+             <div>
+                <button class="hover:shadow-form  rounded-md bg-teal-500 py-3 px-8 text-center text-base font-semibold text-white outline-none">
+                   حجز
+                </button>
+                <a class="hover:shadow-form rounded-md bg-gray-500 py-3 px-8 text-center text-base font-semibold text-white outline-none"
+                   href="@Url.Action("Get", new { pageIndex = 1 })">
+                    العودة الى القائمة الرئيسية
+                </a>
+            </div>
+        </form>
+    </div>
+
+
+</div>
+<script src="~/lib/jquery/dist/jquery.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+
+<partial name="_ValidationScriptsPartial" />
+<script>
+    const allowedDays = @Html.Raw(Json.Serialize(Model.AllowDays));
+
+    // Debugging
+    //console.log('Allowed Days:', allowedDays);
+   // const allowedDays = allowedDays; // الأحد، الثلاثاء، الخميس
+    flatpickr("#dateInput", {
+        dateFormat: "Y-m-d",
+        minDate: "today",
+        disable: [
+            function (date) {
+                return !allowedDays.includes(date.getDay());
+            }
+        ],
+        locale: {
+            firstDayOfWeek: 0, // الأسبوع يبدأ بالأحد
+            weekdays: {
+                shorthand: ['أحد', 'اثن', 'ثل', 'أرب', 'خمس', 'جمع', 'سبت'],
+                longhand: ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت']
+            },
+        }
+    });
+
+    function DispayData(date) {
+        if (date != null) {
+            let DivData = document.getElementById("data");
+            DivData.classList.remove("hidden");
+            $("#Times").empty();
+            $("#Start").val("");
+            $("#End").val("");
+            $("#ConsultationTimeinMinutes").val("");
+            $("#Fees").val("");
+
+        }
+    }
+</script>
+ 
+ 
+<script>
+ 
+    function getDay(date, interval) {
+
+        date = $("#dateInput").val();
+        console.log(date, interval);
+        var intervalInt = parseInt(interval);
+        CostCalculation(intervalInt)
+
+        $.ajax({
+            url: `/ClinicReservation/GetInterval?clinicId=${@Model.ClinicId}&date=${date}&interval=${intervalInt}`,
+            type: 'GET',
+            data: {},
+            success: function (data) {
+                if (data != null) {
+                    console.log(data)
+                    SetTime(data.start, data.end);
+                    $("#Times").empty();
+                    var fees = $("#Fees").val();
+                    $("#Times").append(`
+        <div style="border: 2px solid #007BFF; padding: 10px; border-radius: 5px; margin-top: 10px; background-color: #f9f9f9; font-family: Arial, sans-serif;">
+            <h4 style="color: #007BFF;margin-bottom:10px; text-align: center;">تأكيد الحجز</h4>
+            <p style="font-size: 16px; line-height: 1.8; margin: 0;">
+                سيتم حجز الموعد يوم <strong style="color: #000;"> ${data.date}</strong><br>
+                <span style="color: #555;">اليوم:</span> <strong> ${data.day}</strong><br>
+                <span style="color: #555;">الوقت:</span> <strong>من ${data.start} - إلى ${data.end}</strong><br>
+                <span style="color: #555;">التكلفة:</span> <strong>${fees} دولار</strong>
+            </p>
+        </div>
+    `);
+                    // $("#Times").append(`<p>سيتم حجز موعد يوم <span>${data.date}</span> يوم <span>${data.day}</span>  الساعة <span> من ${data.start} -  الى${data.end} بتكلفة  ${fees} </span>  الموافق </p>`);
+                }
+                else {
+                    $("#Times").empty();
+                    $("#Times").append(`
+                            <div class="flex items-center mb-4 p-2">
+                           تم حجز اليوم كاملا
+                      </div>`);
+                }
+                    
+                    //   data.forEach((item, index) => {
+
+                  //       $("#Times").append(`
+                  //   <div class="flex items-center mb-4">
+                  //               <input id="default-radio-1" type="radio" onchange="SetTime('${item.start}', '${item.end}')"  name="default-radio" class="w-4 h-4 text-blue-600 bg-gray-100 border-gray-300 focus:ring-blue-500 dark:focus:ring-blue-600 dark:ring-offset-gray-800 focus:ring-2 dark:bg-gray-700 dark:border-gray-600">
+                  //               <label for="default-radio-1" class="ms-2 text-sm font-medium text-gray-900 dark:text-gray-300">من ${item.start} إلى ${item.end}</label>
+                  //         </div>`);
+
+                  //   })
+                  //   if (data.length === 0) {
+                  //       $("#Times").empty();
+                  //       $("#Times").append(`
+                  //           <div class="flex items-center mb-4">
+                  //               <p>لا توجد مواعيد متاحة الآن</p>
+                  //           </div>
+                  //           `);
+                  // }
+
+                
+                
+               
+              
+
+            },
+            error: function (error) {
+                console.error("Error fetching Sub Categories:", error);
+            }
+        
+        });
+
+
+    }
+    // {
+    //     "start": "06:29 م",
+    //         "end": "06:59 م",
+    //             "day": "الأثنين",
+    //                 "date": "30/12/2024"
+    // }
+
+     
+     
+    function SetTime(startTime, EndTime) {
+        $("#Start").val(startTime);
+        $("#End").val(EndTime);
+    }
+    function CostCalculation(interval) {
+        var fees = @Model.ClinicFees ;
+        console.log("Fees" ,@Model.ClinicFees)
+
+        var duration = parseInt(interval);
+        console.log("d",duration)
+
+        var ReservationFees = (duration / 30) * fees;
+        console.log(ReservationFees)
+        $("#Fees").val(ReservationFees);
+
+    }
+
+
+   
+     
+</script>
+
+ 
+   
+

@@ -1,0 +1,82 @@
+﻿@model ClinicCategoryDtoForUpdate
+
+@{
+    ViewData["Title"] = "تعديل";
+    var imageUrl = (Model.ImageUrl == "") ?
+         StaticUrls.ImageBaseUrl + "/helpers/noImage.jpg" : (StaticUrls.ImageBaseUrl + "/clinicCategory/" + (Model.ImageUrl));
+
+}
+<div class="flex justify-right m-2">
+    <h1 class="text-xl md:text-3xl pr-2 my-2 border-r-4 font-sans font-semi-bold border-teal-500 dark:text-gray-200">
+        تعديل القسم
+    </h1>
+</div>
+
+<!-- component -->
+<div class="flex items-center justify-center">
+    <div class="w-full max-w-[550px] bg-white">
+        <form asp-action="Edit" enctype="multipart/form-data" method="post" class="py-6 px-9">
+            <input type="hidden" asp-for="Id" />
+            <input type="hidden" asp-for="ImageUrl" />
+            <div class="mb-5">
+                <label asp-for="Name" class="after:content-['*'] after:ml-0.5 after:text-red-500 mb-3 block text-base font-medium text-[#07074D]">
+                    الاسم
+                </label>
+                <input type="text" asp-for="Name" class="w-full rounded-md border border-[#e0e0e0] bg-white py-2 px-6 text-base font-medium text-[#6B7280] outline-none focus:border-[#6A64F1] focus:shadow-md" />
+                <span asp-validation-for="Name" class="text-red-500"></span>
+            </div>
+            <div class="mb-5">
+                <label asp-for="Description" class="after:content-['*'] after:ml-0.5 after:text-red-500  mb-3 block text-base font-medium text-[#07074D]">
+                    الوصف
+                </label>
+                <textarea asp-for="Description" rows="4" class="w-full rounded-md border border-[#e0e0e0] bg-white py-2 px-6 text-base font-medium text-[#6B7280] outline-none focus:border-[#6A64F1] focus:shadow-md"></textarea>
+                <span asp-validation-for="Description" class="text-red-500"></span>
+            </div>
+            <div class="mb-5">
+                <label asp-for="ImageFile" class="mb-3 block text-base font-medium text-[#07074D]">
+                    الصوره (إذا كنت تريد تغييرها)
+                </label>
+                <input type="file" asp-for="ImageFile" class="w-full rounded-md border border-[#e0e0e0] bg-white py-2 px-6 text-base font-medium text-[#6B7280] outline-none focus:border-[#6A64F1] focus:shadow-md" accept="image/*" onchange="previewImage(event)" />
+                <span asp-validation-for="ImageFile" class="text-red-500"></span>
+            </div>
+
+            <div>
+                <button class="hover:shadow-form rounded-md bg-teal-500 py-3 px-8 text-center text-base font-semibold text-white outline-none">
+                    حفظ التغييرات
+                </button>
+                <a class="hover:shadow-form rounded-md bg-gray-500 py-3 px-8 text-center text-base font-semibold text-white outline-none" href="@Url.Action("Index", new { pageIndex = 1 })">
+                    العودة الى القائمة الرئيسية
+                </a>
+            </div>
+        </form>
+    </div>
+
+    <!-- Image Preview -->
+    <div class="ml-5">
+        <img src="@imageUrl" asp-append-version="true" id="imagePreview" alt="Category Image" class="w-64 h-64 border rounded-md" />
+    </div>
+</div>
+
+@section Scripts {
+@*     @Html.RenderPartialAsync("_ValidationScriptsPartial");
+ *@    <partial name="_ValidationScriptsPartial" />
+
+    <script>
+        function previewImage(event) {
+            const preview = document.getElementById('imagePreview');
+
+            const file = event.target.files[0];
+
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = function (e) {
+                    preview.src = e.target.result;
+                };
+                reader.readAsDataURL(file);
+            } else {
+                preview.src = '@Model.ImageFile'; // Fallback to the existing image
+                preview.classList.remove('hidden');
+            }
+        }
+    </script>
+}

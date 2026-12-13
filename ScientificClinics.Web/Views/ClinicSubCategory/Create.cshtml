@@ -1,0 +1,88 @@
+﻿
+@model ClinicSubCategoryDtoForAdd
+
+@{
+    ViewData["Title"] = "انشاء";
+}
+<div class="flex justify-right m-2">
+    <h1 class="text-xl md:text-3xl pr-2 my-2 border-r-4 font-sans font-semi-bold border-teal-500 dark:text-gray-200">
+        قسم  فرعى جديد
+    </h1>
+</div>
+
+<!-- component -->
+<div class="flex items-center justify-center">
+    <div class="w-full max-w-[550px] bg-white">
+        <form asp-action="Create" class="py-6 px-9" enctype="multipart/form-data">
+            <div class="mb-5">
+                <label asp-for="Name" class="after:content-['*'] after:ml-0.5 after:text-red-500 mb-3 block text-base font-medium text-[#07074D]">
+                    الاسم
+                </label>
+                <input type="text" asp-for="Name" class="w-full rounded-md border border-[#e0e0e0] bg-white py-2 px-6 text-base font-medium text-[#6B7280] outline-none focus:border-[#6A64F1] focus:shadow-md" />
+                <span asp-validation-for="Name" class="text-red-500"></span>
+            </div>
+            <div class="mb-5">
+                <label asp-for="Description" class="after:content-['*'] after:ml-0.5 after:text-red-500 mb-3 block text-base font-medium text-[#07074D]">
+                    الوصف
+                </label>
+                <textarea asp-for="Description" rows="4" class="w-full rounded-md border border-[#e0e0e0] bg-white py-2 px-6 text-base font-medium text-[#6B7280] outline-none focus:border-[#6A64F1] focus:shadow-md"></textarea>
+                <span asp-validation-for="Description" class="text-red-500"></span>
+            </div>
+            @* <div class="mb-5">
+                <select asp-for="mainCategoryId" asp-items="ViewBag.clinicCategoryLst" class="select select-bordered w-full block appearance-none bg-white border border-[#e0e0e0] text-gray-700 py-3 px-4 pr-8 rounded leading-tight focus:outline-none focus:border-blue-500">
+                    <option disabled selected>أقسام العيادات</option>
+                </select>
+                <span asp-validation-for="mainCategoryId" class="text-red-500"></span> 
+            </div> *@
+            <input asp-for="mainCategoryId" type="hidden" />
+
+            <div class="mb-5">
+                <label asp-for="ImageFile" class="after:content-['*'] after:ml-0.5 after:text-red-500 mb-3 block text-base font-medium text-[#07074D]">
+                    الصوره
+                </label>
+                <input type="file" asp-for="ImageFile" class="w-full rounded-md border border-[#e0e0e0] bg-white py-2 px-6 text-base font-medium text-[#6B7280] outline-none focus:border-[#6A64F1] focus:shadow-md" accept="image/*" onchange="previewImage(event)" />
+                <span asp-validation-for="ImageFile" class="text-red-500"></span>
+            </div>
+
+            <div>
+                <button class="hover:shadow-form  rounded-md bg-teal-500 py-3 px-8 text-center text-base font-semibold text-white outline-none">
+                    حفظ
+                </button>
+                <a class="hover:shadow-form rounded-md bg-gray-500 py-3 px-8 text-center text-base font-semibold text-white outline-none"
+                   href="@Url.Action("Index", new { pageIndex = 1 })">
+                    العودة الى القائمة الرئيسية
+                </a>
+            </div>
+        </form>
+    </div>
+
+    <!-- Image Preview -->
+    <div class="ml-4">
+        <img id="imagePreview" src="#" alt="Image Preview" class="hidden w-64 h-64 border rounded-md" />
+    </div>
+</div>
+
+@section Scripts {
+    @* @Html.RenderPartialAsync("_ValidationScriptsPartial"); *@
+    <partial name="_ValidationScriptsPartial" />
+
+    <script>
+        function previewImage(event) {
+            const file = event.target.files[0];
+            const preview = document.getElementById('imagePreview');
+
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = function (e) {
+                    preview.src = e.target.result;
+                    preview.classList.remove('hidden');
+                };
+                reader.readAsDataURL(file);
+            } else {
+                preview.src = '#';
+                preview.classList.add('hidden');
+            }
+        }
+    </script>
+}
+

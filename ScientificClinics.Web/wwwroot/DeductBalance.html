@@ -1,0 +1,89 @@
+﻿<!DOCTYPE html>
+<html lang="ar">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 0;
+            background-color: #f9f9f9;
+            direction: rtl;
+            text-align: center;
+        }
+
+        .email-container {
+            max-width: 600px;
+            margin: 20px auto;
+            background: #ffffff;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            padding: 20px;
+            text-align: center;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+
+        ul {
+            list-style: none;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 20px;
+        }
+
+            .header img {
+                max-width: 100px;
+            }
+
+        .content {
+            line-height: 1.6;
+            color: #333;
+        }
+
+            .content .amount {
+                font-size: 18px;
+                font-weight: bold;
+            }
+
+        .footer {
+            margin-top: 20px;
+            font-size: 12px;
+            text-align: center;
+            color: #888;
+        }
+
+        p.signature {
+            font-weight: bold;
+            padding-top: 10px;
+        }
+
+        .footer a {
+            color: #007bff;
+            text-decoration: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="email-container">
+        <div class="header">
+            <a href="https://arid.my">
+                <img src="https://arid.my/images/logo.png" alt="Logo">
+            </a>
+            <!--<h2>إشعار خصم الرصيد</h2>-->
+        </div>
+        <div class="content">
+            <p>عزيزي <strong>{username}</strong>,</p>
+            <p>تم خصم مبلغ <span class="amount">{value} دولار </span> من حسابك بعد اكتمال الخدمة.</p>
+            <p>تفاصيل الخدمة:</p>
+            <ul>
+                <li><strong>الخدمة:</strong> {clinicName}</li>
+                <li><strong>التاريخ:</strong> {date}</li>
+            </ul>
+            <p>رصيدك المتبقي هو <span class="amount">{CurrentBalance} دولار</span>.</p>
+            <p class="signature">بأطيب التحيات،<br>فريق منصة اريد</p>
+        </div>
+    </div>
+</body>
+</html>

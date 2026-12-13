@@ -1,0 +1,261 @@
+﻿@using static ScientificClinics.Application.Dtos.Account;
+@model userProfileEdit
+
+@{
+    var imageUrl = (StaticUrls.ImageBaseUrl + "users/" + (Model.Image));
+
+}
+<section class="w-full overflow-hidden dark:bg-gray-900">
+    <form asp-action="Edit" asp-controller="Account" method="post" enctype="multipart/form-data">
+       
+    <div class="flex flex-col">
+        <!-- Cover Image -->
+        <img src="https://images.unsplash.com/photo-1451187580459-43490279c0fa?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3w0NzEyNjZ8MHwxfHNlYXJjaHw5fHxjb3ZlcnxlbnwwfDB8fHwxNzEwNzQxNzY0fDA&ixlib=rb-4.0.3&q=80&w=1080" alt="User Cover"
+             class="w-full xl:h-[20rem] lg:h-[18rem] md:h-[16rem] sm:h-[14rem] xs:h-[11rem]" />
+
+        @*         https://images.unsplash.com/photo-1501196354995-cbb51c65aaea?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3w0NzEyNjZ8MHwxfHNlYXJjaHw3fHxwZW9wbGV8ZW58MHwwfHx8MTcxMTExMTM4N3ww&ixlib=rb-4.0.3&q=80&w=1080
+        *@
+            <div class="sm:w-[80%] xs:w-[90%] mx-auto flex relative">
+                <div class="relative">
+                    <img src="@imageUrl" alt="User Profile" id="imagePreview"
+                         class="rounded-md lg:w-[12rem] lg:h-[12rem] md:w-[10rem] md:h-[10rem] sm:w-[8rem] sm:h-[8rem] xs:w-[7rem] xs:h-[7rem] outline outline-2 outline-offset-2 outline-blue-500" />
+
+                    <input type="file" id="upload_profile" hidden onchange="previewImage(event)" accept="image/*" asp-for="ImageFile">
+
+                    <label for="upload_profile" class="absolute inset-0 flex items-center justify-center cursor-pointer">
+                        <svg data-slot="icon" class="w-6 h-5 text-blue-700" fill="none"
+                             stroke-width="1.5" stroke="currentColor" viewBox="0 0 24 24"
+                             xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round"
+                                  d="M6.827 6.175A2.31 2.31 0 0 1 5.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 0 0-1.134-.175 2.31 2.31 0 0 1-1.64-1.055l-.822-1.316a2.192 2.192 0 0 0-1.736-1.039 48.774 48.774 0 0 0-5.232 0 2.192 2.192 0 0 0-1.736 1.039l-.821 1.316Z">
+                            </path>
+                            <path stroke-linecap="round" stroke-linejoin="round"
+                                  d="M16.5 12.75a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0ZM18.75 10.5h.008v.008h-.008V10.5Z">
+                            </path>
+                        </svg>
+                    </label>
+
+                    <!-- FullName -->
+                    <h1 class="w-full text-right my-4 sm:mx-4 xs:pl-4 text-gray-800 dark:text-white lg:text-4xl md:text-3xl sm:text-3xl xs:text-xl font-serif">
+                        @Model.ArName
+                    </h1>
+                </div>
+            </div>
+
+       @*  <div class="sm:w-[80%] xs:w-[90%] mx-auto flex relative">
+            <div class="relative">
+                    <img src="@imageUrl" alt="User Profile" id="imagePreview"
+                     class="rounded-md lg:w-[12rem] lg:h-[12rem] md:w-[10rem] md:h-[10rem] sm:w-[8rem] sm:h-[8rem] xs:w-[7rem] xs:h-[7rem] outline outline-2 outline-offset-2 outline-blue-500" />
+
+                    <input type="file"  hidden onchange="previewImage(event)" accept="image/*" asp-for="ImageFile">
+
+                <label for="upload_profile" class="absolute inset-0 flex items-center justify-center cursor-pointer">
+                    <svg data-slot="icon" class="w-6 h-5 text-blue-700" fill="none"
+                         stroke-width="1.5" stroke="currentColor" viewBox="0 0 24 24"
+                         xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round"
+                              d="M6.827 6.175A2.31 2.31 0 0 1 5.186 7.23c-.38.054-.757.112-1.134.175C2.999 7.58 2.25 8.507 2.25 9.574V18a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18V9.574c0-1.067-.75-1.994-1.802-2.169a47.865 47.865 0 0 0-1.134-.175 2.31 2.31 0 0 1-1.64-1.055l-.822-1.316a2.192 2.192 0 0 0-1.736-1.039 48.774 48.774 0 0 0-5.232 0 2.192 2.192 0 0 0-1.736 1.039l-.821 1.316Z">
+                        </path>
+                        <path stroke-linecap="round" stroke-linejoin="round"
+                              d="M16.5 12.75a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0ZM18.75 10.5h.008v.008h-.008V10.5Z">
+                        </path>
+                    </svg>
+                </label>
+                <!-- FullName -->
+                <h1 class="w-full text-right my-4 sm:mx-4 xs:pl-4 text-gray-800 dark:text-white lg:text-4xl md:text-3xl sm:text-3xl xs:text-xl font-serif">
+                    @Model.ArName
+                </h1>
+
+            </div>
+        </div> *@
+       
+            
+            
+
+        </div>
+
+        <div class="xl:w-[80%] lg:w-[90%] md:w-[90%] sm:w-[92%] xs:w-[90%] mx-auto flex flex-col gap-4 items-center relative lg:-top-8 md:-top-6 sm:-top-4 xs:-top-4">
+            <!-- Description -->
+        
+            <!-- Detail -->
+            <div class="w-full my-auto py-6 flex flex-col justify-center gap-2">
+
+                    <div class="w-full flex sm:flex-row xs:flex-col gap-2 justify-center">
+                        <div class="w-full">
+                            <dl class="text-gray-900 divide-y divide-gray-200 dark:text-white dark:divide-gray-700">
+                                <div class="flex flex-col pb-3">
+                                    <input type="hidden" asp-for="Id" value="@Model.Id" />
+                                    <dt class="mb-1 text-gray-500 md:text-lg dark:text-gray-400">الأسم باللغة العربية</dt>
+                                    <input type="text" asp-for="ArName" class="bg-gray-50 border border-gray-300 text-gray-900 rounded-lg focus:ring-primary-600 focus:border-primary-600 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500" />
+                                <span asp-validation-for="ArName" class="text-red-500"></span>
+                                </div>
+                                <div class="flex flex-col py-3">
+                                    <dt class="mb-1 text-gray-500 md:text-lg dark:text-gray-400">الأسم باللغة الأنجليزية</dt>
+                                    <input type="text" asp-for="EnName" class="bg-gray-50 border border-gray-300 text-gray-900 rounded-lg focus:ring-primary-600 focus:border-primary-600 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500" />
+                                <span asp-validation-for="EnName" class="text-red-500"></span>
+                                </div>
+                                <div class="flex flex-col py-3">
+                                    <dt class="mb-1 text-gray-500 md:text-lg dark:text-gray-400">تاريخ الميلاد</dt>
+                                    <input type="date" asp-for="Birthday" class="bg-gray-50 border border-gray-300 text-gray-900 rounded-lg focus:ring-primary-600 focus:border-primary-600 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500" />
+                                <span asp-validation-for="Birthday" class="text-red-500"> </span>
+                                </div>
+                                <div class="flex flex-col py-3">
+                                    <dt class="mb-1 text-gray-500 md:text-lg dark:text-gray-400">الجامعة</dt>
+                                    @if (ViewBag.University != null)
+                                    {
+                                        <select asp-for="univercityId" class="bg-gray-50 border border-gray-300 text-gray-900 rounded-lg focus:ring-primary-600 focus:border-primary-600 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500">
+                                            <option selected  disabled>اختر الجامعة</option>
+                                            @foreach (var univercity in ViewBag.University)
+                                            {
+                                                <option value="@univercity.Id" >@univercity.Name</option>
+                                            }
+                                        </select>
+                                    }
+                                <span asp-validation-for="univercityId" class="text-red-500"></span>
+                                </div>
+                                <div class="flex flex-col py-3">
+                                    <dt class="mb-1 text-gray-500 md:text-lg dark:text-gray-400">المدينة</dt>
+                                    @if (ViewBag.Cities != null)
+                                    {
+                                        <select asp-for="CityId" class="bg-gray-50 border border-gray-300 text-gray-900 rounded-lg focus:ring-primary-600 focus:border-primary-600 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500">
+                                            <option selected disabled>اختر المدينة</option>
+
+                                            @foreach (var Citie in ViewBag.Cities)
+                                            {
+                                                <option value="@Citie.Id">@Citie.Name</option>
+                                            }
+                                        </select>
+                                    }
+                                <span asp-validation-for="CityId" class="text-red-500"></span>
+                                </div>
+                            <div class="flex flex-col py-3">
+                                <dt class="mb-1 text-gray-500 md:text-lg dark:text-gray-400">كلمة المرورالقديمة</dt>
+                                <input type="password" asp-for="Password" class="bg-gray-50 border border-gray-300 text-gray-900 rounded-lg focus:ring-primary-600 focus:border-primary-600 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500" />
+                                    
+                                <span asp-validation-for="Password" class="text-red-500"></span>
+                            </div>
+                           
+                            </dl>
+                        </div>
+                        <div class="w-full">
+                            <dl class="text-gray-900 divide-y divide-gray-200 dark:text-white dark:divide-gray-700">
+                                <div class="flex flex-col pb-3">
+                                    <dt class="mb-1 text-gray-500 md:text-lg dark:text-gray-400">الدولة</dt>
+                                    @if (ViewBag.Countries != null)
+                                    {
+                                        <select asp-for="countryId" class="bg-gray-50 border border-gray-300 text-gray-900 rounded-lg focus:ring-primary-600 focus:border-primary-600 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500">
+                                            <option selected disabled>اختر الدولة</option>
+
+                                            @foreach (var country in ViewBag.Countries)
+                                            {
+                                                <option value="@country.Id">@country.Name</option>
+                                            }
+                                        </select>
+                                    }
+                                <span asp-validation-for="countryId" class="text-red-500"></span>
+                                </div>
+                                <div class="flex flex-col py-3">
+                                    <dt class="mb-1 text-gray-500 md:text-lg dark:text-gray-400">رقم الهاتف</dt>
+                                    <input type="text"  asp-for="PhoneNumber" class="bg-gray-50 border border-gray-300 text-gray-900 rounded-lg focus:ring-primary-600 focus:border-primary-600 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500" />
+                                <span asp-validation-for="PhoneNumber" class="text-red-500"></span>
+                                </div>
+                                <div class="flex flex-col py-3">
+                                    <dt class="mb-1 text-gray-500 md:text-lg dark:text-gray-400">البريد الألكترونى</dt>
+                                    <input type="text" asp-for="Email" class="bg-gray-50 border border-gray-300 text-gray-900 rounded-lg focus:ring-primary-600 focus:border-primary-600 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500" />
+                                <span asp-validation-for="Email" class="text-red-500"></span>
+                                </div>
+
+                                <div class="flex flex-col py-3">
+                                    <dt class="mb-1 text-gray-500 md:text-lg dark:text-gray-400">الكلية</dt>
+                                    @if (ViewBag.Faculties != null)
+                                    {
+                                        <select asp-for="facultyId" class="bg-gray-50 border border-gray-300 text-gray-900 rounded-lg focus:ring-primary-600 focus:border-primary-600 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500">
+                                            <option selected disabled>اختر الكلية</option>
+
+                                            @foreach (var Faculty in ViewBag.Faculties)
+                                            {
+                                                <option value="@Faculty.Id">@Faculty.Name</option>
+                                            }
+                                        </select>
+                                    }
+                                <span asp-validation-for="facultyId" class="text-red-500"></span>
+                                </div>
+                               @*  <div class="flex flex-col py-3">
+                                    <dt class="mb-1 text-gray-500 md:text-lg dark:text-gray-400">التخصص</dt>
+                                    @if (ViewBag.Specialities!=null)
+                                    {
+                                        <select asp-for="SpeciltyId" class="bg-gray-50 border border-gray-300 text-gray-900 rounded-lg focus:ring-primary-600 focus:border-primary-600 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500">
+                                            <option selected disabled>اختر التخصص</option>
+
+                                            @foreach (var Specilty in ViewBag.Specialities)
+                                            {
+                                                <option value="@Specilty.Id">@Specilty.Name</option>
+                                            }
+                                        </select>
+                                    }
+                                    <span asp-validation-for="SpeciltyId"></span>
+                                </div> *@
+                            <div class="flex flex-col py-3">
+                                <dt class="mb-1 text-gray-500 md:text-lg dark:text-gray-400">  كلمة المرور الجديدة</dt>
+                                <input type="password" asp-for="newPassword" class="bg-gray-50 border border-gray-300 text-gray-900 rounded-lg focus:ring-primary-600 focus:border-primary-600 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500" />
+
+                                <span asp-validation-for="newPassword" class="text-red-500"></span>
+                            </div>
+                            <div class="flex flex-col py-3">
+                                <dt class="mb-1 text-gray-500 md:text-lg dark:text-gray-400">الوصف</dt>
+                                <textarea placeholder="اكتب وصف مختصر عنك" rows="3" asp-for="Summery" class="bg-gray-50 border border-gray-300 text-gray-900 rounded-lg focus:ring-primary-600 focus:border-primary-600 block w-full p-2.5 dark:bg-gray-700 dark:border-gray-600 dark:placeholder-gray-400 dark:text-white dark:focus:ring-blue-500 dark:focus:border-blue-500">
+                                </textarea>
+                                <span asp-validation-for="Summery" class="text-red-500"></span>
+                            </div>
+                            </dl>
+
+                        </div>
+                       
+                    </div>
+                    <div>
+                        <button type="submit" class="hover:shadow-form  rounded-md bg-teal-500 py-3 px-8 text-center text-base font-semibold text-white outline-none">
+                            حفظ
+                        </button>
+                        <a class="hover:shadow-form rounded-md bg-gray-500 py-3 px-8 text-center text-base font-semibold text-white outline-none"
+                           href="@Url.Action("Profile", new { userId = Model.Id })">
+                            رجوع
+                        </a>
+                    </div>
+               
+
+            </div>
+
+
+
+        </div>
+   
+    </div>
+    </form>
+
+</section>
+
+<partial name="_ValidationScriptsPartial" />
+
+@section Scripts {
+@*     @Html.RenderPartialAsync("_ValidationScriptsPartial");
+ *@
+    <script>
+        function previewImage(event) {
+            const preview = document.getElementById('imagePreview');
+
+            const file = event.target.files[0];
+
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = function (e) {
+                    preview.src = e.target.result;
+                };
+                reader.readAsDataURL(file);
+            } else {
+                preview.src = '@Model.ImageFile'; // Fallback to the existing image
+                preview.classList.remove('hidden');
+            }
+        }
+    </script>
+}
+
