@@ -1,0 +1,3646 @@
+diff --git a/ScientificClinics.Application/AppointmentScheduleService/AppointmentScheduleService.cs b/ScientificClinics.Application/AppointmentScheduleService/AppointmentScheduleService.cs
+index 9258bf1..6297dcc 100644
+--- a/ScientificClinics.Application/AppointmentScheduleService/AppointmentScheduleService.cs
++++ b/ScientificClinics.Application/AppointmentScheduleService/AppointmentScheduleService.cs
+@@ -1,5 +1,6 @@
+ ﻿using ScientificClinics.Application.Dtos;
+ using ScientificClinics.Application.FileServices;
++using ScientificClinics.Application.Security;
+ using ScientificClinics.Domain.Entities;
+ using ScientificClinics.Domain.Interfaces;
+ using ScientificClinics.Infrastructure;
+@@ -11,6 +12,7 @@ using System.Collections.Generic;
+ using System.Linq;
+ using System.Text;
+ using System.Threading.Tasks;
++using Microsoft.EntityFrameworkCore;
+ using static ScientificClinics.Application.Dtos.AppointmentScheduleDto;
+ using static ScientificClinics.Web.Helpers.ConstentData;
+ 
+@@ -29,51 +31,109 @@ namespace ScientificClinics.Application.AppointmentScheduleService
+             _dbContext = dbContext;
+         }
+ 
+-        public  void Create(AppointmentScheduleForAddDto dto)
++        // Clinic exists (not soft-deleted) and the actor owns it or is Admin.
++        private AccessResult CheckClinic(int clinicId, Actor actor)
+         {
+-            string userId = null; //userId;
++            var ownerId = _dbContext.tblClinic
++                .Where(C => C.Id == clinicId && !C.IsDeleted)
++                .Select(C => new { C.ApplicationUserId })
++                .FirstOrDefault();
++            if (ownerId == null)
++            {
++                return AccessResult.NotFound;
++            }
++            return actor.IsAdmin || actor.Is(ownerId.ApplicationUserId) ? AccessResult.Ok : AccessResult.Forbidden;
++        }
++
++        // The schedule plus the access verdict, derived from the schedule's REAL clinic (never from a posted ClinicId).
++        private (AccessResult Access, AppointmentSchedule? Schedule) FindManageable(int id, Actor actor)
++        {
++            AppointmentSchedule? schedule = _dbContext.appointmentSchedules.FirstOrDefault(A => A.Id == id);
++            if (schedule == null)
++            {
++                return (AccessResult.NotFound, null);
++            }
++            var access = CheckClinic(schedule.ClinicId, actor);
++            return access == AccessResult.Ok ? (AccessResult.Ok, schedule) : (access, null);
++        }
++
++        public AccessResult CanManageClinic(int clinicId, Actor actor) => CheckClinic(clinicId, actor);
++
++        public (AccessResult Access, List<AppointmentSchedule> Schedules) GetForManagement(int clinicId, Actor actor)
++        {
++            var access = CheckClinic(clinicId, actor);
++            if (access != AccessResult.Ok)
++            {
++                return (access, new List<AppointmentSchedule>());
++            }
++            return (AccessResult.Ok, _dbContext.appointmentSchedules.Where(A => A.ClinicId == clinicId).ToList());
++        }
++
++        public (AccessResult Access, AppointmentScheduleForAddDto? Data) GetForEdit(int id, Actor actor)
++        {
++            var (access, schedule) = FindManageable(id, actor);
++            if (access != AccessResult.Ok)
++            {
++                return (access, null);
++            }
++            return (AccessResult.Ok, new AppointmentScheduleForAddDto()
++            {
++                Id = schedule!.Id,
++                Day = schedule.day,
++                From = schedule.from,
++                To = schedule.to,
++                ClinicId = schedule.ClinicId
++            });
++        }
++
++        public ActionOutcome Create(AppointmentScheduleForAddDto dto, Actor actor)
++        {
++            var access = CheckClinic(dto.ClinicId, actor);
++            if (access != AccessResult.Ok)
++            {
++                return ActionOutcome.FromAccess(access);
++            }
++
+             AppointmentSchedule appointmentSchedule = new AppointmentSchedule()
+             {
+                 day=dto.Day,
+                 from=dto.From,
+                 to=dto.To,
+-                ApplicationUserId=userId,
++                ApplicationUserId=null,
+                 ClinicId=dto.ClinicId
+-
+             };
+             Add(appointmentSchedule);
+             _unitOfWork.SaveChanges();// Assuming SaveChangesAsync is implemented
+-
++            return ActionOutcome.Success();
+         }
+ 
+-         
+-        public void  Delete(int id)
++        public (ActionOutcome Outcome, int ClinicId) Delete(int id, Actor actor)
+         {
+-            AppointmentSchedule appointmentSchedule = GetById(id);
+-            if (appointmentSchedule != null)
++            var (access, schedule) = FindManageable(id, actor);
++            if (access != AccessResult.Ok)
+             {
+-                Delete(appointmentSchedule);
+-                _unitOfWork.SaveChanges();
++                return (ActionOutcome.FromAccess(access), 0);
+             }
+-
++            int clinicId = schedule!.ClinicId;
++            Delete(schedule);
++            _unitOfWork.SaveChanges();
++            return (ActionOutcome.Success(), clinicId);
+         }
+ 
+-        
+-
+-        public void Update(AppointmentScheduleForAddDto dto)
++        public ActionOutcome Update(AppointmentScheduleForAddDto dto, Actor actor)
+         {
+-            
+-                AppointmentSchedule appointmentSchedule = GetById(dto.Id);
+-                if (appointmentSchedule != null)
+-                {
+-                    appointmentSchedule.day = dto.Day;
+-                    appointmentSchedule.from = dto.From;
+-                    appointmentSchedule.to = dto.To;
+-                    Update(appointmentSchedule);
+-                    _unitOfWork.SaveChanges();
+-                }
+-            
+-            
++            var (access, schedule) = FindManageable(dto.Id, actor);
++            if (access != AccessResult.Ok)
++            {
++                return ActionOutcome.FromAccess(access);
++            }
++
++            schedule!.day = dto.Day;
++            schedule.from = dto.From;
++            schedule.to = dto.To;
++            _unitOfWork.SaveChanges();
++            dto.ClinicId = schedule.ClinicId;   // never trust the posted ClinicId (it is used for the redirect)
++            return ActionOutcome.Success();
+         }
+ 
+         public AppointmentSchedule GetByClinicID(int ClinicId, string Day)
+diff --git a/ScientificClinics.Application/AppointmentScheduleService/IAppointmentScheduleService.cs b/ScientificClinics.Application/AppointmentScheduleService/IAppointmentScheduleService.cs
+index dfd03c4..13ed143 100644
+--- a/ScientificClinics.Application/AppointmentScheduleService/IAppointmentScheduleService.cs
++++ b/ScientificClinics.Application/AppointmentScheduleService/IAppointmentScheduleService.cs
+@@ -1,4 +1,5 @@
+ ﻿using ScientificClinics.Application.Dtos;
++using ScientificClinics.Application.Security;
+ using ScientificClinics.Domain.Entities;
+ using ScientificClinics.Domain.Interfaces;
+ using System;
+@@ -13,9 +14,16 @@ namespace ScientificClinics.Application.AppointmentScheduleService
+ {
+     public interface IAppointmentScheduleService :IGenericRepository<AppointmentSchedule>
+     {
+-        void Create(AppointmentScheduleForAddDto dto);
+-        void Update(AppointmentScheduleForAddDto dto);
+-        void Delete(int id);
++        // A schedule belongs to a clinic: only the clinic owner or Admin may read the management list, add, edit or delete.
++        // Checked here, in the service, not only in the controller.
++        ActionOutcome Create(AppointmentScheduleForAddDto dto, Actor actor);
++        /// <summary>Changes day/from/to only. dto.ClinicId is overwritten with the stored clinic id (a schedule cannot be moved).</summary>
++        ActionOutcome Update(AppointmentScheduleForAddDto dto, Actor actor);
++        /// <summary>Returns the clinic id the schedule belonged to, so the caller can redirect to its list.</summary>
++        (ActionOutcome Outcome, int ClinicId) Delete(int id, Actor actor);
++        AccessResult CanManageClinic(int clinicId, Actor actor);
++        (AccessResult Access, List<AppointmentSchedule> Schedules) GetForManagement(int clinicId, Actor actor);
++        (AccessResult Access, AppointmentScheduleForAddDto? Data) GetForEdit(int id, Actor actor);
+         public List<int> GetDays(int ClinicId);
+         AppointmentSchedule GetByClinicID(int ClinicID, string Day);
+         public List<AppointmentSchedule> GetByClinicID(int ClinicId);
+diff --git a/ScientificClinics.Application/ClinicReservationService/ClinicReservationService.cs b/ScientificClinics.Application/ClinicReservationService/ClinicReservationService.cs
+index cd008c9..d95ea21 100644
+--- a/ScientificClinics.Application/ClinicReservationService/ClinicReservationService.cs
++++ b/ScientificClinics.Application/ClinicReservationService/ClinicReservationService.cs
+@@ -7,6 +7,7 @@ using ScientificClinics.Application.ClinicServices;
+ using ScientificClinics.Application.Dtos;
+ using ScientificClinics.Application.EmailService;
+ using ScientificClinics.Application.FileServices;
++using ScientificClinics.Application.Security;
+ using ScientificClinics.Domain.Entities;
+ using ScientificClinics.Domain.Interfaces;
+ using ScientificClinics.Infrastructure;
+@@ -58,8 +59,74 @@ namespace ScientificClinics.Application.ClinicReservationService
+ 
+ 
+ 
+-        public async Task<bool> Create(ClinicReserviationDto.ClinicReserviationDtoForAdd dto)
++        // ---------------------------------------------------------------------------------------------
++        // Access control (Phase 2). Every state-changing method takes the Actor and checks it HERE:
++        //   Patient  = the user who booked          Provider = the owner of the reservation's clinic
++        //   Admin    = the Admin role
++        // A method names the roles it allows; anyone else gets Forbidden, a missing reservation gets NotFound,
++        // and nothing is changed in either case.
++        // ---------------------------------------------------------------------------------------------
++        [Flags]
++        private enum Role { None = 0, Patient = 1, Provider = 2, Admin = 4 }
++
++        private static Role RoleOf(ClinicReservation reservation, Actor actor)
++        {
++            Role role = Role.None;
++            if (!actor.IsSignedIn)
++            {
++                return role;
++            }
++            if (actor.IsAdmin) role |= Role.Admin;
++            if (actor.Is(reservation.PatientUserId)) role |= Role.Patient;
++            if (reservation.Clinic != null && actor.Is(reservation.Clinic.ApplicationUserId)) role |= Role.Provider;
++            return role;
++        }
++
++        // Loads the reservation (tracked, with clinic owner and patient) and checks the actor against the allowed roles.
++        private (AccessResult Access, ClinicReservation? Reservation) LoadFor(int id, Actor actor, Role allowed)
++        {
++            ClinicReservation? reservation = _dbContext.clinicReservation
++                .Include(R => R.Clinic).ThenInclude(C => C.ApplicationUser)
++                .Include(R => R.PatientUser)
++                .FirstOrDefault(R => R.Id == id);
++            if (reservation == null)
++            {
++                return (AccessResult.NotFound, null);
++            }
++            return (RoleOf(reservation, actor) & allowed) != 0
++                ? (AccessResult.Ok, reservation)
++                : (AccessResult.Forbidden, null);
++        }
++
++        public (AccessResult Access, ClinicReservation? Reservation) GetForParticipant(int id, Actor actor) =>
++            LoadFor(id, actor, Role.Patient | Role.Provider);
++
++        // D8: a notification e-mail must never block, fail or roll back work that is already saved.
++        // The send is awaited so it still happens inside the request, but any failure is only logged.
++        private async Task NotifyAsync(string what, int reservationId, Func<Task<string>> send)
++        {
++            try
++            {
++                string result = await send();
++                if (result != "Success")
++                {
++                    _logger.LogWarning("Reservation {ReservationId}: the work was saved but the '{What}' e-mail was not sent.", reservationId, what);
++                }
++            }
++            catch (Exception ex)
++            {
++                _logger.LogWarning(ex, "Reservation {ReservationId}: the work was saved but sending the '{What}' e-mail threw.", reservationId, what);
++            }
++        }
++
++        public async Task<bool> Create(ClinicReserviationDto.ClinicReserviationDtoForAdd dto, Actor actor)
+         {
++            if (!actor.IsSignedIn)
++            {
++                return false;
++            }
++
++            int reservationId = 0;
+             try
+             {
+                 // Convert the string to DateTime first
+@@ -69,13 +136,12 @@ namespace ScientificClinics.Application.ClinicReservationService
+                     TimeOnly StartTime = TimeOnly.FromDateTime(dateTime1);
+                     // Then convert to TimeOnly
+                     TimeOnly EndTime = TimeOnly.FromDateTime(dateTime2);
+-                    string userId = null; //userId;
+                     ClinicReservation Reservation = new ClinicReservation()
+                     {
+                         ClinicId = dto.ClinicId,
+                         FeesConsultationTimeinMinutes = dto.FeesConsultationTimeinMinutes,
+                         ConsultationTimeinMinutes = dto.ConsultationTimeinMinutes,
+-                        PatientUserId = dto.PatientUserId,
++                        PatientUserId = actor.UserId!,   // always the signed-in user, never the posted PatientUserId
+                         startTime = StartTime,
+                         endTime = EndTime,
+                         IsPaid = true,
+@@ -90,34 +156,31 @@ namespace ScientificClinics.Application.ClinicReservationService
+                     };
+                     Add(Reservation);
+                     _unitOfWork.SaveChanges();// Assuming SaveChangesAsync is implemented
+-                    if (Reservation.Id != 0)
+-                    {
+-                        
+-                      ClinicReservation clinicReservationdb=  getReservation(Reservation.Id);
+-                        string Link = "https://sclinic.arid.my/ClinicReservation/BookingsOnMyClinics";
+-                       var result = await  _emailService.NewReservation(clinicReservationdb.Clinic.ApplicationUser.Email, clinicReservationdb.PatientUser.ArName, clinicReservationdb.Clinic.Name,clinicReservationdb.AppointmentDate.ToString("dd-MM-yyyy"),clinicReservationdb.startTime.ToString(),clinicReservationdb.endTime.ToString(),clinicReservationdb.ConsultationTimeinMinutes,Link);
+-                        if(result== "Failed")
+-                        {
+-                            return false;
+-                        }
+-
+-
+-                    }
+-
+-                    return true;
++                    reservationId = Reservation.Id;
++                }
++                else
++                {
++                    return false;
+                 }
+-                return false;
+-
+             }
+             catch (Exception ex)
+             {
++                _logger.LogError(ex, "Creating a reservation failed.");
+                 return false;
+             }
+- 
+-              
+ 
++            // The booking is saved. Telling the provider is best effort (D8).
++            if (reservationId != 0)
++            {
++                await NotifyAsync("new reservation", reservationId, async () =>
++                {
++                    ClinicReservation clinicReservationdb = getReservation(reservationId);
++                    string Link = "https://sclinic.arid.my/ClinicReservation/BookingsOnMyClinics";
++                    return await _emailService.NewReservation(clinicReservationdb.Clinic.ApplicationUser.Email, clinicReservationdb.PatientUser.ArName, clinicReservationdb.Clinic.Name,clinicReservationdb.AppointmentDate.ToString("dd-MM-yyyy"),clinicReservationdb.startTime.ToString(),clinicReservationdb.endTime.ToString(),clinicReservationdb.ConsultationTimeinMinutes,Link);
++                });
++            }
+ 
+-            
++            return true;
+         }
+ 
+         public ClinicReservation getReservation(int Id) {
+@@ -130,153 +193,143 @@ namespace ScientificClinics.Application.ClinicReservationService
+             return clinicReservationdb;
+ 
+         }
+-        public ClinicReserviationDtoForShow GetDetails(int id)
++        public (AccessResult Access, ClinicReserviationDtoForShow? Data) GetDetails(int id, Actor actor)
+         {
+-            ClinicReservation clinicReservation = getReservation(id);
+-            if (clinicReservation != null)
++            // Shows both parties' phone and e-mail and both complaints: Admin only.
++            var (access, clinicReservation) = LoadFor(id, actor, Role.Admin);
++            if (access != AccessResult.Ok)
+             {
+-                ClinicReserviationDtoForShow clinicReserviationDtoForShow = new ClinicReserviationDtoForShow()
+-                {
+-                   Id = clinicReservation.Id,
+-                   ClinicName=clinicReservation.Clinic.Name,
+-                   PatientComplaints=clinicReservation.PatientComplaints,
+-                   ProviderComplaints=clinicReservation.ProviderComplaints,
+-                    FeesConsultationTimeinMinutes=clinicReservation.FeesConsultationTimeinMinutes,
+-                    ConsultationTimeinMinutes=clinicReservation.ConsultationTimeinMinutes,
+-                    AppointmentDate=clinicReservation.AppointmentDate,
+-                    ReservationDate=clinicReservation.BookingDate.ToString("dd-MM-yyyy hh:mm tt"),
+-                     ClinicReservationStatus=clinicReservation.ClinicReservationStatus.ToString(),
+-                    Requester = clinicReservation.PatientUser.ArName,
+-                    RequesterEmail = clinicReservation.PatientUser.Email,
+-                    RequesterPhone=clinicReservation.PatientUser.PhoneNumber,
+-                    Researcher = clinicReservation.Clinic.ApplicationUser.ArName,
+-                    ResearcherEmail=clinicReservation.Clinic.ApplicationUser.Email,
+-                    ResearcherPhone=clinicReservation.Clinic.ApplicationUser.PhoneNumber
+-                   };
+-                return clinicReserviationDtoForShow;
+-
++                return (access, null);
+             }
+ 
+-            return null;
++            ClinicReserviationDtoForShow clinicReserviationDtoForShow = new ClinicReserviationDtoForShow()
++            {
++               Id = clinicReservation!.Id,
++               ClinicName=clinicReservation.Clinic.Name,
++               PatientComplaints=clinicReservation.PatientComplaints,
++               ProviderComplaints=clinicReservation.ProviderComplaints,
++                FeesConsultationTimeinMinutes=clinicReservation.FeesConsultationTimeinMinutes,
++                ConsultationTimeinMinutes=clinicReservation.ConsultationTimeinMinutes,
++                AppointmentDate=clinicReservation.AppointmentDate,
++                ReservationDate=clinicReservation.BookingDate.ToString("dd-MM-yyyy hh:mm tt"),
++                 ClinicReservationStatus=clinicReservation.ClinicReservationStatus.ToString(),
++                Requester = clinicReservation.PatientUser.ArName,
++                RequesterEmail = clinicReservation.PatientUser.Email,
++                RequesterPhone=clinicReservation.PatientUser.PhoneNumber,
++                Researcher = clinicReservation.Clinic.ApplicationUser.ArName,
++                ResearcherEmail=clinicReservation.Clinic.ApplicationUser.Email,
++                ResearcherPhone=clinicReservation.Clinic.ApplicationUser.PhoneNumber
++               };
++            return (AccessResult.Ok, clinicReserviationDtoForShow);
+         }
+ 
+-        public async Task<bool> AddComplaintByProvider(int Id,string Complaint)
++        public async Task<ActionOutcome> AddComplaintByProvider(int Id, string Complaint, Actor actor)
+         {
+-            try
++            var (access, reservation) = LoadFor(Id, actor, Role.Provider);
++            if (access != AccessResult.Ok)
+             {
+-                var Reservation = getReservation(Id);
+-
+-                if (Reservation != null)
+-                {
+-
+-                    Reservation.ProviderComplaints = Complaint;
+-                    Update(Reservation);
+-                    _unitOfWork.SaveChanges();// Assuming SaveChangesAsync is implemented
+-
+-                   ApplicationUser Admin=await _accountService.GetAdminData();
+-                    if (Admin != null)
+-                    {
+-                        string Link = $"https://sclinic.arid.my/ClinicReservation/Details/{Reservation.Id}";
+-
+-                        var result = await _emailService.SendComplaint(Admin.Email, Admin.ArName, Reservation.Clinic.ApplicationUser.ArName, Reservation.Clinic.ApplicationUser.Email, Complaint, Link);
+-                       if(result == "Failed")
+-                        {
+-                            return false;
+-                        }
+-                    }
+-
+-                    return true;   
+-                }
+-
+-
+-                return false;  
++                return ActionOutcome.FromAccess(access);
++            }
+ 
++            try
++            {
++                reservation!.ProviderComplaints = Complaint;
++                _unitOfWork.SaveChanges();
+             }
+             catch (Exception ex)
+             {
+-                return false;
+-
++                _logger.LogError(ex, "Saving the provider complaint for reservation {ReservationId} failed.", Id);
++                return ActionOutcome.Failure();
+             }
+-        }
+-        public async Task<bool> AddComplaintByClient(int Id, string Complaint)
+-        {
+-            try
+-            {
+-                var Reservation = GetById(Id);
+ 
+-                if (Reservation != null)
++            // Saved. Telling the admin is best effort (D8).
++            await NotifyAsync("provider complaint", Id, async () =>
++            {
++                ApplicationUser? Admin = await _accountService.GetAdminData();
++                if (Admin == null)
+                 {
+-
+-                    Reservation.PatientComplaints = Complaint;
+-                    Update(Reservation);
+-                    _unitOfWork.SaveChanges();// Assuming SaveChangesAsync is implemented
+-                    ApplicationUser Admin = await _accountService.GetAdminData();
+-                    if (Admin != null)
+-                    {
+-                        string Link = $"https://sclinic.arid.my/ClinicReservation/Details/{Reservation.Id}";
+-                        var result = await _emailService.SendComplaint(Admin.Email, Admin.ArName, Reservation.PatientUser.ArName, Reservation.PatientUser.Email, Complaint, Link);
+-                       if (result == "Failed")
+-                        {
+-                            return false;
+-                        }
+-                    }
+-
+-                    return true;
++                    return "Success";
+                 }
++                string Link = $"https://sclinic.arid.my/ClinicReservation/Details/{reservation!.Id}";
++                return await _emailService.SendComplaint(Admin.Email, Admin.ArName, reservation.Clinic.ApplicationUser.ArName, reservation.Clinic.ApplicationUser.Email, Complaint, Link);
++            });
+ 
++            return ActionOutcome.Success();
++        }
+ 
+-                return false;
++        public async Task<ActionOutcome> AddComplaintByClient(int Id, string Complaint, Actor actor)
++        {
++            var (access, reservation) = LoadFor(Id, actor, Role.Patient);
++            if (access != AccessResult.Ok)
++            {
++                return ActionOutcome.FromAccess(access);
++            }
+ 
++            try
++            {
++                reservation!.PatientComplaints = Complaint;
++                _unitOfWork.SaveChanges();
+             }
+             catch (Exception ex)
+             {
+-                return false;
+-
++                _logger.LogError(ex, "Saving the patient complaint for reservation {ReservationId} failed.", Id);
++                return ActionOutcome.Failure();
+             }
+-        }
+ 
+-        public async Task<bool> CreateMeeting(int Id, string Link)
+-        {
+-            try
++            // Saved. Telling the admin is best effort (D8).
++            await NotifyAsync("patient complaint", Id, async () =>
+             {
+-                var Reservation = _dbContext.clinicReservation.Include(R => R.PatientUser).FirstOrDefault(R => R.Id == Id);
+-                if (Reservation != null)
++                ApplicationUser? Admin = await _accountService.GetAdminData();
++                if (Admin == null)
+                 {
+-                    Reservation.ChannelName = Link;
+-                    Update(Reservation);
+-                    _unitOfWork.SaveChanges();// Assuming SaveChangesAsync is implemented
++                    return "Success";
++                }
++                string Link = $"https://sclinic.arid.my/ClinicReservation/Details/{reservation!.Id}";
++                return await _emailService.SendComplaint(Admin.Email, Admin.ArName, reservation.PatientUser.ArName, reservation.PatientUser.Email, Complaint, Link);
++            });
+ 
+-                    // The meeting is saved at this point. A notification failure must never block or undo it.
+-                    try
+-                    {
+-                        string Link1 = "https://sclinic.arid.my/ClinicReservation/MyBookings";
+-                        string Result = await _emailService.SendEmailTo(Reservation.PatientUser.Email, "ResearcherMsg.html", Reservation.PatientUser.ArName, Reservation.AppointmentDate,
+-                            Reservation.startTime.ToString(), Reservation.endTime.ToString(), Link, Link1);
+-                        if (Result != "Success")
+-                        {
+-                            _logger.LogWarning("Meeting for reservation {ReservationId} was saved but the patient email was not sent.", Id);
+-                        }
+-                    }
+-                    catch (Exception emailEx)
+-                    {
+-                        _logger.LogWarning(emailEx, "Meeting for reservation {ReservationId} was saved but sending the patient email threw.", Id);
+-                    }
++            return ActionOutcome.Success();
++        }
+ 
+-                    return true;
+-                }
+-                return false;
++        // Provider only: adds the meeting link (or channel) to one of the bookings on THEIR clinic.
++        public async Task<ActionOutcome> CreateMeeting(int Id, string Link, Actor actor)
++        {
++            var (access, Reservation) = LoadFor(Id, actor, Role.Provider);
++            if (access != AccessResult.Ok)
++            {
++                return ActionOutcome.FromAccess(access);
++            }
+ 
++            try
++            {
++                Reservation!.ChannelName = Link;
++                _unitOfWork.SaveChanges();// Assuming SaveChangesAsync is implemented
+             }
+             catch (Exception ex)
+             {
+                 _logger.LogError(ex, "CreateMeeting failed for reservation {ReservationId}.", Id);
+-                return false;
+-
++                return ActionOutcome.Failure();
+             }
++
++            // The meeting is saved at this point. A notification failure must never block or undo it.
++            await NotifyAsync("meeting link", Id, async () =>
++            {
++                string Link1 = "https://sclinic.arid.my/ClinicReservation/MyBookings";
++                return await _emailService.SendEmailTo(Reservation.PatientUser.Email, "ResearcherMsg.html", Reservation.PatientUser.ArName, Reservation.AppointmentDate,
++                    Reservation.startTime.ToString(), Reservation.endTime.ToString(), Link, Link1);
++            });
++
++            return ActionOutcome.Success();
+         }
+ 
+-        public List<ClinicReserviationDto.ClinicReserviationDtoForShow> GetAll()
++        // Admin only. Every reservation of every user.
++        public List<ClinicReserviationDto.ClinicReserviationDtoForShow> GetAll(Actor actor)
+         {
++            if (!actor.IsAdmin)
++            {
++                throw new UnauthorizedAccessException("Only an admin may list every reservation.");
++            }
++
+             var query = _dbContext.clinicReservation
+                            .Include(c => c.Clinic)
+                            .ThenInclude(C=>C.ApplicationUser)
+@@ -305,22 +358,33 @@ namespace ScientificClinics.Application.ClinicReservationService
+             }).ToList();
+         }
+ 
+-        public List<ClinicReserviationDto.ClinicReserviationDtoForShow> Get(string PatientUserId , string ClinicUserId)
++        // Bookings I made as a patient. The user is always the actor (no id parameter that could be swapped).
++        public List<ClinicReserviationDto.ClinicReserviationDtoForShow> GetPatientBookings(Actor actor)
+         {
+-            var query = _dbContext.clinicReservation
+-                .Include(c=>c.Clinic)
+-                .Include(c=>c.PatientUser)
+-                .OrderByDescending(r => r.Id).AsQueryable();
+-            if (PatientUserId != null)
++            if (!actor.IsSignedIn)
+             {
+-                query = query.Where(R => R.PatientUserId == PatientUserId);
++                return new List<ClinicReserviationDto.ClinicReserviationDtoForShow>();
+             }
+-            else if (ClinicUserId != null)
+-            {
+-                query = query.Where(R => R.Clinic.ApplicationUserId == ClinicUserId);
++            string patientUserId = actor.UserId!;
++            return ProjectForList(_dbContext.clinicReservation.Where(R => R.PatientUserId == patientUserId));
++        }
+ 
++        // Bookings other people made on clinics I own (provider).
++        public List<ClinicReserviationDto.ClinicReserviationDtoForShow> GetProviderBookings(Actor actor)
++        {
++            if (!actor.IsSignedIn)
++            {
++                return new List<ClinicReserviationDto.ClinicReserviationDtoForShow>();
+             }
+-            return query.Select(R => new ClinicReserviationDto.ClinicReserviationDtoForShow()
++            string clinicUserId = actor.UserId!;
++            return ProjectForList(_dbContext.clinicReservation.Where(R => R.Clinic.ApplicationUserId == clinicUserId));
++        }
++
++        private static List<ClinicReserviationDto.ClinicReserviationDtoForShow> ProjectForList(IQueryable<ClinicReservation> source)
++        {
++            return source
++                .OrderByDescending(r => r.Id)
++                .Select(R => new ClinicReserviationDto.ClinicReserviationDtoForShow()
+             {
+                 Id= R.Id,
+                 ClinicName=R.Clinic.Name,
+@@ -347,134 +411,133 @@ namespace ScientificClinics.Application.ClinicReservationService
+             return _dbContext.clinicReservation.FirstOrDefault(R => R.startTime == start && R.endTime == end );
+         }
+        
+-        public async Task<bool> FinishService(int id)
++        // Provider closes the booking (the patient pays the provider) or Admin closes it for them (Finish1).
++        // The e-mails are sent AFTER the commit: a mail failure must not undo the money movement (D8).
++        public async Task<ActionOutcome> FinishService(int id, Actor actor)
+         {
++            var (access, reservation) = LoadFor(id, actor, Role.Provider | Role.Admin);
++            if (access != AccessResult.Ok)
++            {
++                return ActionOutcome.FromAccess(access);
++            }
++            if (reservation!.ClinicReservationStatus == Web.Helpers.ConstentData.ClinicReservationStatus.Confirmed)
++            {
++                return ActionOutcome.Success("تم اغلاق الحجز من قبل");
++            }
++
++            string patientId = reservation.PatientUserId;
++            string providerId = reservation.Clinic.ApplicationUserId!;
++            decimal fees = reservation.FeesConsultationTimeinMinutes;
++            string clinicName = reservation.Clinic.Name;
++
+             // Start a database transaction
+             using var transaction = await _dbContext.Database.BeginTransactionAsync();
+ 
+             try
+             {
+-                // Step 1: Fetch Reservation data
+-                var reservation = await _dbContext.clinicReservation.Include(R => R.Clinic).Include(R => R.PatientUser).FirstOrDefaultAsync(R => R.Id == id);
+-                if (reservation == null)
+-                {
+-                    return false; // Reservation not found
+-                }
+-
+-                // Step 2: Update reservation status
++                // Step 1: Update reservation status
+                 reservation.ClinicReservationStatus = Web.Helpers.ConstentData.ClinicReservationStatus.Confirmed;
+-                Update(reservation);
+                 await _dbContext.SaveChangesAsync();
+ 
+-                // Step 3: Check if the patient has sufficient balance
+-                var hasFees = await _accountService.HasBalanceAsync(reservation.PatientUserId, reservation.FeesConsultationTimeinMinutes);
++                // Step 2: Check if the patient has sufficient balance
++                var hasFees = await _accountService.HasBalanceAsync(patientId, fees);
+                 if (!hasFees)
+                 {
+                     await transaction.RollbackAsync();
+-                    return false; // Insufficient balance
++                    return ActionOutcome.Failure(); // Insufficient balance
+                 }
+ 
+-                // Step 4: Deduct balance from the patient
+-                var deductSuccess = await _accountService.DeductBalance(reservation.PatientUserId, reservation.FeesConsultationTimeinMinutes);
++                // Step 3: Deduct balance from the patient
++                var deductSuccess = await _accountService.DeductBalance(patientId, fees);
+                 if (!deductSuccess)
+                 {
+                     await transaction.RollbackAsync();
+-                    return false;
++                    return ActionOutcome.Failure();
+                 }
+ 
+-                // Step 5: Retrieve balance for the clinic
+-                var retrieveSuccess = await _accountService.RetriveBalance(reservation.Clinic.ApplicationUserId, reservation.FeesConsultationTimeinMinutes);
++                // Step 4: Retrieve balance for the clinic
++                var retrieveSuccess = await _accountService.RetriveBalance(providerId, fees);
+                 if (!retrieveSuccess)
+                 {
+                     await transaction.RollbackAsync();
+-                    return false;
+-                }
+-
+-                // Step 6: Send a notification
+-                var messageSuccess = await SendMessageByBalance(
+-                    reservation.PatientUserId,
+-                    reservation.Clinic.ApplicationUserId,
+-                    reservation.FeesConsultationTimeinMinutes,
+-                    reservation.Clinic.Name);
+-
+-                if (!messageSuccess)
+-                {
+-                    await transaction.RollbackAsync();
+-                    return false;
++                    return ActionOutcome.Failure();
+                 }
+ 
+                 // Commit transaction if all steps succeed
+                 await transaction.CommitAsync();
+-                return true;
+             }
+             catch (Exception ex)
+             {
+                 // Rollback transaction in case of error
++                _logger.LogError(ex, "FinishService failed for reservation {ReservationId}; the transaction was rolled back.", id);
+                 await transaction.RollbackAsync();
+-                return false;
++                return ActionOutcome.Failure();
+             }
++
++            // Committed. Notifications are best effort (D8).
++            await NotifyAsync("balance change", id, () => SendMessageByBalance(patientId, providerId, fees, clinicName).ContinueWith(t => t.Result ? "Success" : "Failed"));
++            return ActionOutcome.Success();
+         }
+-       
+-        public async Task<bool> FinishService2(int Id)
+-        {
+-            using var transaction = await _dbContext.Database.BeginTransactionAsync();
+ 
+-            try
++        // Admin only ("Finish2"): reverses the payment, money goes from the provider back to the patient.
++        public async Task<ActionOutcome> FinishService2(int Id, Actor actor)
++        {
++            var (access, reservation) = LoadFor(Id, actor, Role.Admin);
++            if (access != AccessResult.Ok)
+             {
++                return ActionOutcome.FromAccess(access);
++            }
+ 
+-                var reservation = await _dbContext.clinicReservation.Include(R => R.Clinic).Include(R => R.PatientUser).FirstOrDefaultAsync(R => R.Id == Id);
+-                if (reservation == null)
+-                {
+-                    return false; // Reservation not found
+-                }
++            string patientId = reservation!.PatientUserId;
++            string providerId = reservation.Clinic.ApplicationUserId!;
++            decimal fees = reservation.FeesConsultationTimeinMinutes;
++            string clinicName = reservation.Clinic.Name;
+ 
++            using var transaction = await _dbContext.Database.BeginTransactionAsync();
+ 
++            try
++            {
+                 reservation.ClinicReservationStatus = Web.Helpers.ConstentData.ClinicReservationStatus.Confirmed;
+-                Update(reservation);
+                 await _dbContext.SaveChangesAsync();
+ 
+-                // Step 3: Check if the patient has sufficient balance
+-                var hasFees = await _accountService.HasBalanceAsync(reservation.Clinic.ApplicationUserId, reservation.FeesConsultationTimeinMinutes);
++                // Step 3: Check that the provider has the balance to give back
++                var hasFees = await _accountService.HasBalanceAsync(providerId, fees);
+                 if (!hasFees)
+                 {
+                     await transaction.RollbackAsync();
+-                    return false; // Insufficient balance
++                    return ActionOutcome.Failure(); // Insufficient balance
+                 }
+ 
+-                // Step 4: Deduct balance from the patient
+-                var deductSuccess = await _accountService.DeductBalance(reservation.Clinic.ApplicationUserId, reservation.FeesConsultationTimeinMinutes);
++                // Step 4: Deduct balance from the provider
++                var deductSuccess = await _accountService.DeductBalance(providerId, fees);
+                 if (!deductSuccess)
+                 {
+                     await transaction.RollbackAsync();
+-                    return false;
++                    return ActionOutcome.Failure();
+                 }
+ 
+-                // Step 5: Retrieve balance for the clinic
+-                var retrieveSuccess = await _accountService.RetriveBalance(reservation.PatientUserId, reservation.FeesConsultationTimeinMinutes);
++                // Step 5: Give it to the patient
++                var retrieveSuccess = await _accountService.RetriveBalance(patientId, fees);
+                 if (!retrieveSuccess)
+                 {
+                     await transaction.RollbackAsync();
+-                    return false;
+-                }
+-
+-                var messageSuccess = await SendMessageByBalance(reservation.Clinic.ApplicationUserId, reservation.PatientUserId, reservation.FeesConsultationTimeinMinutes, reservation.Clinic.Name);
+-
+-                if (!messageSuccess)
+-                {
+-                    await transaction.RollbackAsync();
+-                    return false;
++                    return ActionOutcome.Failure();
+                 }
+ 
+                 // Commit transaction if all steps succeed
+                 await transaction.CommitAsync();
+-                return true;
+             }
+             catch (Exception ex)
+             {
+                 // Rollback transaction in case of error
++                _logger.LogError(ex, "FinishService2 failed for reservation {ReservationId}; the transaction was rolled back.", Id);
+                 await transaction.RollbackAsync();
+-                return false;
++                return ActionOutcome.Failure();
+             }
++
++            // Committed. Notifications are best effort (D8).
++            await NotifyAsync("balance change", Id, () => SendMessageByBalance(providerId, patientId, fees, clinicName).ContinueWith(t => t.Result ? "Success" : "Failed"));
++            return ActionOutcome.Success();
+         }
+ 
+         public async Task<bool> SendMessageByBalance(string TransformerId,string RecipientId,decimal value, string ClinicName)
+@@ -494,19 +557,28 @@ namespace ScientificClinics.Application.ClinicReservationService
+             return true;
+         }
+ 
+-        public void PatientReview(int Id, int Rating, string Review)
++        // Patient only: only the user who booked may rate it.
++        public ActionOutcome PatientReview(int Id, int Rating, string Review, Actor actor)
+         {
+-            var Reservation = GetById(Id);
+-            if (Reservation != null)
++            var (access, Reservation) = LoadFor(Id, actor, Role.Patient);
++            if (access != AccessResult.Ok)
+             {
+-                Reservation.Rating = Rating;
++                return ActionOutcome.FromAccess(access);
++            }
++
++            try
++            {
++                Reservation!.Rating = Rating;
+                 Reservation.ReviewByPatient = Review;
+                 Reservation.Rated = true;
+-                Update(Reservation);
+                 _unitOfWork.SaveChanges();// Assuming SaveChangesAsync is implemented
+-
++                return ActionOutcome.Success();
++            }
++            catch (Exception ex)
++            {
++                _logger.LogError(ex, "Saving the review for reservation {ReservationId} failed.", Id);
++                return ActionOutcome.Failure();
+             }
+-
+         }
+ 
+         public ClinicReserviationDto.AppointmentAvailable DivideTime(string startTimeString, string endTimeString, int interval)
+@@ -608,108 +680,95 @@ namespace ScientificClinics.Application.ClinicReservationService
+ 
+         }
+ 
+-        public bool LeaveMeeting(int id, int TakenTime)
++        // Admin only until Phase 3 replaces it. This used to be callable by anyone and marked a booking
++        // "Confirmed" without moving any money.
++        public ActionOutcome LeaveMeeting(int id, int TakenTime, Actor actor)
+         {
++            var (access, Reservation) = LoadFor(id, actor, Role.Admin);
++            if (access != AccessResult.Ok)
++            {
++                return ActionOutcome.FromAccess(access);
++            }
++
+             try
+             {
+-                var Reservation = GetById(id);
+-                if (Reservation != null)
+-                {
+-                     Reservation.ClinicReservationStatus = Web.Helpers.ConstentData.ClinicReservationStatus.Confirmed;
+-                    Update(Reservation);
+-                    _unitOfWork.SaveChanges();// Assuming SaveChangesAsync is implemented
+-                    return true;
+-                }
+-                return false;
++                Reservation!.ClinicReservationStatus = Web.Helpers.ConstentData.ClinicReservationStatus.Confirmed;
++                _unitOfWork.SaveChanges();// Assuming SaveChangesAsync is implemented
++                return ActionOutcome.Success();
+             }
+-            catch(Exception ex)
++            catch (Exception ex)
+             {
+-                return false;
++                _logger.LogError(ex, "LeaveMeeting failed for reservation {ReservationId}.", id);
++                return ActionOutcome.Failure();
+             }
+         }
+ 
+-         public async Task<(bool Successed, string[] Errors)> Cancel(int Id)
++        // Patient or provider of the reservation (Cancel1) or Admin (Cancel2).
++        // A patient/provider may cancel only within 48 hours of booking (Admin is not limited). N15 changes the basis in Phase 3.
++        public async Task<ActionOutcome> Cancel(int Id, Actor actor)
+         {
+-            try
++            var (access, Reservation) = LoadFor(Id, actor, Role.Patient | Role.Provider | Role.Admin);
++            if (access != AccessResult.Ok)
+             {
+-                var Reservation = GetById(Id);
++                return ActionOutcome.FromAccess(access);
++            }
+ 
+-                 Reservation.ClinicReservationStatus = Web.Helpers.ConstentData.ClinicReservationStatus.Cancelled;
+-                        Update(Reservation);
+-                        _unitOfWork.SaveChanges();// Assuming SaveChangesAsync is implemented
+-                       return (true,null);
+-                
+- 
++            if (!actor.IsAdmin)
++            {
++                TimeSpan difference = DateTime.Now - Reservation!.BookingDate;
++                if (difference.TotalHours > 48)
++                {
++                    return ActionOutcome.Failure("الحجز تجاوز 48 ساعة");
++                }
++            }
++
++            try
++            {
++                Reservation!.ClinicReservationStatus = Web.Helpers.ConstentData.ClinicReservationStatus.Cancelled;
++                _unitOfWork.SaveChanges();// Assuming SaveChangesAsync is implemented
++                return ActionOutcome.Success();
+             }
+             catch (Exception ex)
+             {
+-                return (false, new string[] { "عذرا حدثت مشكلة اثناء الغاء الحجز" });
+-
++                _logger.LogError(ex, "Cancel failed for reservation {ReservationId}.", Id);
++                return ActionOutcome.Failure("عذرا حدثت مشكلة اثناء الغاء الحجز");
+             }
+         }
+ 
+-     
+-
+-        
+-           
+-
+-        public async Task<bool> Approved(int Id, bool Approved)
++        // Provider only: accept or reject a booking on THEIR clinic.
++        public async Task<ActionOutcome> Approved(int Id, bool Approved, Actor actor)
+         {
++            var (access, Reservation) = LoadFor(Id, actor, Role.Provider);
++            if (access != AccessResult.Ok)
++            {
++                return ActionOutcome.FromAccess(access);
++            }
++
+             try
+             {
+-                var Reservation = GetById(Id);
+-                if (Reservation != null)
++                Reservation!.Approved = Approved;
++                if (Approved == false)
+                 {
+-                    if (Approved == false)
+-                    {
+-                        Reservation.Approved = Approved;
+-                        Reservation.ClinicReservationStatus = Web.Helpers.ConstentData.ClinicReservationStatus.Cancelled;
+-                    }
+-                    else
+-                    {
+-                        Reservation.Approved = Approved;
+-
+-                    }
+-                    Update(Reservation);
+-                    _unitOfWork.SaveChanges();// Assuming SaveChangesAsync is implemented
+-                    //if (Reservation.Approved == true)
+-                    //{
+-                    //    var resullt = await _accountService.DeductBalance(Reservation.PatientUserId, Reservation.FeesConsultationTimeinMinutes);
+-                    //    if (resullt == false)
+-                    //    {
+-                    //        return false;
+-                    //    }
+-                    //}
+-                    ClinicReservation clinicReservationdb = getReservation(Reservation.Id);
+-                    string Msg = "";
+-                    if (Reservation.Approved == true)
+-                    {
+-                         Msg = $" تم المواقفة على الحجز  الخاص بك بواسطة {clinicReservationdb.Clinic.ApplicationUser.ArName} فى العياد ة  {clinicReservationdb.Clinic.Name}";
+-
+-                    }
+-                    else
+-                    {
+-                         Msg = $" تم رفض  الحجز  الخاص بك بواسطة {clinicReservationdb.Clinic.ApplicationUser.ArName} فى العياد ة  {clinicReservationdb.Clinic.Name}";
+-
+-                    }
+-
+-
+-                    var result = await _emailService.SendEmail(clinicReservationdb.PatientUser.Email, "temp3.html", clinicReservationdb.PatientUser.ArName, Msg, "حجز جديد");
+-                        if (result == "Failed")
+-                        {
+-                            return false;
+-                        }
+-
+-
+-                    
+-                    return true;
++                    Reservation.ClinicReservationStatus = Web.Helpers.ConstentData.ClinicReservationStatus.Cancelled;
+                 }
+-                return false;
++                _unitOfWork.SaveChanges();// Assuming SaveChangesAsync is implemented
+             }
+             catch (Exception ex)
+             {
+-                return false;
++                _logger.LogError(ex, "Approving reservation {ReservationId} failed.", Id);
++                return ActionOutcome.Failure();
+             }
++
++            // Saved. Telling the patient is best effort (D8).
++            await NotifyAsync("approval", Id, async () =>
++            {
++                string Msg = Approved
++                    ? $" تم المواقفة على الحجز  الخاص بك بواسطة {Reservation!.Clinic.ApplicationUser.ArName} فى العياد ة  {Reservation.Clinic.Name}"
++                    : $" تم رفض  الحجز  الخاص بك بواسطة {Reservation!.Clinic.ApplicationUser.ArName} فى العياد ة  {Reservation.Clinic.Name}";
++                return await _emailService.SendEmail(Reservation.PatientUser.Email, "temp3.html", Reservation.PatientUser.ArName, Msg, "حجز جديد");
++            });
++
++            return ActionOutcome.Success();
+         }
+ 
+         public ClinicReservation GetLastReservationsByClinicId(int ClinicId, DayOfWeek day)
+diff --git a/ScientificClinics.Application/ClinicReservationService/IclinicReservationService.cs b/ScientificClinics.Application/ClinicReservationService/IclinicReservationService.cs
+index 979e58a..61c6c01 100644
+--- a/ScientificClinics.Application/ClinicReservationService/IclinicReservationService.cs
++++ b/ScientificClinics.Application/ClinicReservationService/IclinicReservationService.cs
+@@ -1,4 +1,5 @@
+ ﻿using ScientificClinics.Application.Dtos;
++using ScientificClinics.Application.Security;
+ using ScientificClinics.Domain.Entities;
+ using ScientificClinics.Domain.Interfaces;
+ using System;
+@@ -19,27 +20,45 @@ namespace ScientificClinics.Application.ClinicReservationService
+       
+         public ClinicReservation GetRereservetionByTime(TimeOnly start, TimeOnly end);
+         public ClinicReservation GetLastReservationsByClinicId(int ClinicId, DayOfWeek day);
+-        public Task<bool> Create(ClinicReserviationDto.ClinicReserviationDtoForAdd dto);
+-        public List<ClinicReserviationDto.ClinicReserviationDtoForShow> Get(string PatientUserId, string ClinicUserId);
+-        public List<ClinicReserviationDto.ClinicReserviationDtoForShow> GetAll();
++        // Phase 2: every state change takes the Actor and is checked in the service (patient / provider / admin per method).
++        /// <summary>Books for the actor (PatientUserId is always the actor). Returns false when nothing was saved.</summary>
++        public Task<bool> Create(ClinicReserviationDto.ClinicReserviationDtoForAdd dto, Actor actor);
++        /// <summary>Bookings I made as a patient.</summary>
++        public List<ClinicReserviationDto.ClinicReserviationDtoForShow> GetPatientBookings(Actor actor);
++        /// <summary>Bookings on clinics I own.</summary>
++        public List<ClinicReserviationDto.ClinicReserviationDtoForShow> GetProviderBookings(Actor actor);
++        /// <summary>Admin only (throws UnauthorizedAccessException otherwise).</summary>
++        public List<ClinicReserviationDto.ClinicReserviationDtoForShow> GetAll(Actor actor);
++        /// <summary>The reservation if the actor is its patient or provider.</summary>
++        public (AccessResult Access, ClinicReservation? Reservation) GetForParticipant(int id, Actor actor);
+         public ClinicReserviationDto.AppointmentAvailable DivideTime(string startTimeString, string endTimeString, int interval);
+         public ClinicReserviationDto.AppointmentAvailable GetInterval(int clinicId, DateOnly date, int interval);
+         public Task<bool> SendMessageByBalance(string TransformerId, string RecipientId, decimal value, string ClinicName);
+         public bool IsReserved(TimeOnly start, TimeOnly end);
+         public string FormatTime(TimeSpan time);
+-        public void PatientReview(int Id, int Rating, string Review);
+-         public Task<(bool Successed , string[] Errors)> Cancel(int Id);
+-        public Task<bool> AddComplaintByProvider(int Id, string Complaint);
+-        public Task<bool> AddComplaintByClient(int Id, string Complaint);
+-        public Task<bool> Approved(int Id, bool Approved);
++        /// <summary>Patient of the reservation only.</summary>
++        public ActionOutcome PatientReview(int Id, int Rating, string Review, Actor actor);
++        /// <summary>Patient or provider of the reservation (within 48 h of booking), or Admin.</summary>
++        public Task<ActionOutcome> Cancel(int Id, Actor actor);
++        /// <summary>Provider of the reservation only.</summary>
++        public Task<ActionOutcome> AddComplaintByProvider(int Id, string Complaint, Actor actor);
++        /// <summary>Patient of the reservation only.</summary>
++        public Task<ActionOutcome> AddComplaintByClient(int Id, string Complaint, Actor actor);
++        /// <summary>Provider of the reservation only.</summary>
++        public Task<ActionOutcome> Approved(int Id, bool Approved, Actor actor);
+         public int GetNewReservation(string userId);
+-         public Task<bool> CreateMeeting(int Id, string MeetingLink);
++        /// <summary>Provider of the reservation only.</summary>
++         public Task<ActionOutcome> CreateMeeting(int Id, string MeetingLink, Actor actor);
+         public int CalcMiSeconds(DateTime Appointmenttime);
+         public ClinicReservation getReservation(int Id);
+-        public bool LeaveMeeting(int id, int TakenTime);
+-        public   Task<bool> FinishService(int Id);
+-        public Task<bool> FinishService2(int Id);
+-        public ClinicReserviationDtoForShow GetDetails(int id);
++        /// <summary>Admin only (until Phase 3 replaces it).</summary>
++        public ActionOutcome LeaveMeeting(int id, int TakenTime, Actor actor);
++        /// <summary>Provider of the reservation, or Admin. Money moves in one transaction; e-mails are sent after the commit.</summary>
++        public   Task<ActionOutcome> FinishService(int Id, Actor actor);
++        /// <summary>Admin only (refund direction).</summary>
++        public Task<ActionOutcome> FinishService2(int Id, Actor actor);
++        /// <summary>Admin only.</summary>
++        public (AccessResult Access, ClinicReserviationDtoForShow? Data) GetDetails(int id, Actor actor);
+ 
+ 
+      }
+diff --git a/ScientificClinics.Application/ClinicServices/ClinicService.cs b/ScientificClinics.Application/ClinicServices/ClinicService.cs
+index 08f7e9e..df04d14 100644
+--- a/ScientificClinics.Application/ClinicServices/ClinicService.cs
++++ b/ScientificClinics.Application/ClinicServices/ClinicService.cs
+@@ -3,6 +3,7 @@ using ScientificClinics.Application.AppointmentScheduleService;
+ using ScientificClinics.Application.ClinicReservationService;
+ using ScientificClinics.Application.Dtos;
+ using ScientificClinics.Application.FileServices;
++using ScientificClinics.Application.Security;
+ using ScientificClinics.Domain.Entities;
+ using ScientificClinics.Domain.Interfaces;
+ using ScientificClinics.Infrastructure;
+@@ -40,8 +41,29 @@ namespace ScientificClinics.Application.ClinicServices
+             _appointmentScheduleService= appointmentScheduleService;
+  
+         }
+-        public void Create(ClinicDtoForAdd dto)
++        // The clinic if it exists (and is not soft-deleted) and the actor may manage it: owner or Admin.
++        private (AccessResult Access, Clinic? Clinic) FindManageable(int id, Actor actor)
+         {
++            Clinic? clinic = _dbContext.tblClinic.FirstOrDefault(C => C.Id == id && !C.IsDeleted);
++            if (clinic == null)
++            {
++                return (AccessResult.NotFound, null);
++            }
++            if (!actor.IsAdmin && !actor.Is(clinic.ApplicationUserId))
++            {
++                return (AccessResult.Forbidden, null);
++            }
++            return (AccessResult.Ok, clinic);
++        }
++
++        public AccessResult CanManage(int id, Actor actor) => FindManageable(id, actor).Access;
++
++        public ActionOutcome Create(ClinicDtoForAdd dto, Actor actor)
++        {
++            if (!actor.IsSignedIn)
++            {
++                return ActionOutcome.Forbidden();
++            }
+             string imageUrl = "";
+             if (dto.ImageFile != null)
+             {
+@@ -53,7 +75,7 @@ namespace ScientificClinics.Application.ClinicServices
+                 Name = dto.Name,
+                 Description = dto.Description,
+                 ImageUrl = imageUrl,
+-                ApplicationUserId=dto.userId,
++                ApplicationUserId=actor.UserId,
+                 ClinicSubCategoryId=dto.ClinicSubCategoryId,
+                 ClinicCategoryId= dto.ClinicCategoryId,
+                 Fees = decimal.Parse(dto.Fees.ToString()),
+@@ -62,14 +84,20 @@ namespace ScientificClinics.Application.ClinicServices
+             };
+             _clinicRepository.Add(newClinic);
+             _unitOfWork.SaveChanges();// Assuming SaveChangesAsync is implemented
++            return ActionOutcome.Success();
+         }
+ 
+-        public void Delete(int id)
++        public ActionOutcome Delete(int id, Actor actor)
+         {
+-            Clinic clinic = GetById(id);
+-            clinic.IsDeleted = true;
++            var (access, clinic) = FindManageable(id, actor);
++            if (access != AccessResult.Ok)
++            {
++                return ActionOutcome.FromAccess(access);
++            }
++            clinic!.IsDeleted = true;
+             //_clinicRepository.Delete(GetById(id));
+             _unitOfWork.SaveChanges();
++            return ActionOutcome.Success();
+         }
+ 
+         public IEnumerable<ClinicDtoForShow> GetAll()
+@@ -95,16 +123,16 @@ namespace ScientificClinics.Application.ClinicServices
+ 
+             return data;
+         }
+-        public ClinicDtoForUpdate  GetByIdForEdit(int id)
++        public (AccessResult Access, ClinicDtoForUpdate? Data) GetByIdForEdit(int id, Actor actor)
+         {
+-            var clinic = _clinicRepository.GetById(id);
++            var (access, clinic) = FindManageable(id, actor);
+ 
+-            if (clinic == null)
+-                return null;
++            if (access != AccessResult.Ok)
++                return (access, null);
+ 
+             var data = new ClinicDtoForUpdate
+             {
+-                Id = clinic.Id,
++                Id = clinic!.Id,
+                 Name = clinic.Name,
+                 Description = clinic.Description,
+                 ImageUrl = clinic.ImageUrl,
+@@ -117,7 +145,7 @@ namespace ScientificClinics.Application.ClinicServices
+ 
+             };
+ 
+-            return data;
++            return (AccessResult.Ok, data);
+         }
+         public ClinicDtoForShow GetByIdForDetails(int id)
+         {
+@@ -167,48 +195,56 @@ namespace ScientificClinics.Application.ClinicServices
+             }).ToList();
+             return reviews;
+         }
+-        public void Update(ClinicDtoForUpdate dto)
++        public ActionOutcome Update(ClinicDtoForUpdate dto, Actor actor)
+         {
++            // The clinic is looked up by the posted id and then checked against the signed-in actor.
++            var (access, clinic) = FindManageable(dto.Id, actor);
++            if (access != AccessResult.Ok)
++            {
++                return ActionOutcome.FromAccess(access);
++            }
+ 
+-            Clinic clinic = GetById(dto.Id);
++            string imageUrl = clinic!.ImageUrl;
++            if (dto.ImageFile != null)
++            {
++                imageUrl = _fileService.UploadImage(dto.ImageFile, "clinic");
++            }
+ 
+-            string imageUrl = clinic.ImageUrl;
+-                if (dto.ImageFile != null)
+-                {
+-                    imageUrl = _fileService.UploadImage(dto.ImageFile, "clinic");
+-                }
+-                if (clinic != null)
+-                {
+-                    clinic.Name = dto.Name;
+-                    clinic.UpdatedAt = DateOnly.FromDateTime(DateTime.Now);
+-                    clinic.ImageUrl = imageUrl;
+-                    clinic.Description = dto.Description;
+-                    clinic.FeesBeforeDiscount = dto.FeesBeforeDiscount != null ? decimal.Parse(dto.FeesBeforeDiscount.ToString()) : 0M;
+-                   // clinic.CalenderLink = dto.CalenderLink;
+-                    clinic.ClinicCategoryId = dto.ClinicCategoryId;
+-                    clinic.ClinicSubCategoryId = dto.ClinicSubCategoryId;
+-                    clinic.Fees = decimal.Parse(dto.Fees.ToString());
+-                 }
+-                _clinicRepository.Update(clinic);
+-                _unitOfWork.SaveChanges();
+-            
++            clinic.Name = dto.Name;
++            clinic.UpdatedAt = DateOnly.FromDateTime(DateTime.Now);
++            clinic.ImageUrl = imageUrl;
++            clinic.Description = dto.Description;
++            clinic.FeesBeforeDiscount = dto.FeesBeforeDiscount != null ? decimal.Parse(dto.FeesBeforeDiscount.ToString()) : 0M;
++            // clinic.CalenderLink = dto.CalenderLink;
++            clinic.ClinicCategoryId = dto.ClinicCategoryId;
++            clinic.ClinicSubCategoryId = dto.ClinicSubCategoryId;
++            clinic.Fees = decimal.Parse(dto.Fees.ToString());
++            _clinicRepository.Update(clinic);
++            _unitOfWork.SaveChanges();
++            return ActionOutcome.Success();
+         }
+ 
+-        public bool Verified(int id)
++        public ActionOutcome Verified(int id, Actor actor)
+         {
++            // Admin only, enforced here as well as by [Authorize(Roles = "Admin")] on the action.
++            if (!actor.IsAdmin)
++            {
++                return ActionOutcome.Forbidden();
++            }
++
+             try
+             {
+-                var clinic = _clinicRepository.GetById(id);
++                var clinic = _dbContext.tblClinic.FirstOrDefault(C => C.Id == id && !C.IsDeleted);
+ 
+                 if (clinic == null)
+-                    return false;
++                    return ActionOutcome.NotFound();
+                 clinic.IsVerified = true;
+                 _unitOfWork.SaveChanges();
+-                return true;
++                return ActionOutcome.Success();
+             }
+-            catch (Exception ex)
++            catch (Exception)
+             {
+-                return false;
++                return ActionOutcome.Failure();
+             }
+ 
+ 
+diff --git a/ScientificClinics.Application/ClinicServices/IClinicService.cs b/ScientificClinics.Application/ClinicServices/IClinicService.cs
+index 693a7fc..8b49ed7 100644
+--- a/ScientificClinics.Application/ClinicServices/IClinicService.cs
++++ b/ScientificClinics.Application/ClinicServices/IClinicService.cs
+@@ -1,4 +1,5 @@
+ ﻿using ScientificClinics.Application.Dtos;
++using ScientificClinics.Application.Security;
+ using ScientificClinics.Domain.Entities;
+ using System;
+ using System.Collections.Generic;
+@@ -12,14 +13,21 @@ namespace ScientificClinics.Application.ClinicServices
+     public interface IClinicService
+     {
+          IEnumerable<ClinicDtoForShow> GetAll();
+-        void Create(ClinicDto.ClinicDtoForAdd dto);
+-        void Update(ClinicDtoForUpdate dto);
+-        void Delete(int id);
+-        public Clinic GetById(int id);
+ 
+-        ClinicDtoForUpdate GetByIdForEdit(int id);
++        // Every state change takes the Actor and is checked HERE (owner of the clinic, or Admin), not only in the controller.
++        // The clinic owner is always the actor; ClinicDtoForAdd.userId is ignored.
++        ActionOutcome Create(ClinicDto.ClinicDtoForAdd dto, Actor actor);
++        ActionOutcome Update(ClinicDtoForUpdate dto, Actor actor);
++        ActionOutcome Delete(int id, Actor actor);
++        /// <summary>Admin only.</summary>
++        ActionOutcome Verified(int id, Actor actor);
++
++        /// <summary>Ok when the clinic exists (not deleted) and the actor owns it or is Admin.</summary>
++        AccessResult CanManage(int id, Actor actor);
++        (AccessResult Access, ClinicDtoForUpdate? Data) GetByIdForEdit(int id, Actor actor);
++
++        public Clinic GetById(int id);
+         ClinicDtoForShow GetByIdForDetails(int id);
+-        bool Verified(int id);
+         public List<ClinicDto.review> GetReviews(int ClinicId);
+ 
+     }
+diff --git a/ScientificClinics.Application/Security/AccessResult.cs b/ScientificClinics.Application/Security/AccessResult.cs
+new file mode 100644
+index 0000000..0a2d552
+--- /dev/null
++++ b/ScientificClinics.Application/Security/AccessResult.cs
+@@ -0,0 +1,13 @@
++namespace ScientificClinics.Application.Security
++{
++    /// <summary>
++    /// Outcome of an ownership / role check made inside a service.
++    /// Controllers map it to HTTP: NotFound -> 404, Forbidden -> 403 (the AccessDenied page).
++    /// </summary>
++    public enum AccessResult
++    {
++        Ok = 0,
++        NotFound = 1,
++        Forbidden = 2
++    }
++}
+diff --git a/ScientificClinics.Application/Security/ActionOutcome.cs b/ScientificClinics.Application/Security/ActionOutcome.cs
+new file mode 100644
+index 0000000..90e9735
+--- /dev/null
++++ b/ScientificClinics.Application/Security/ActionOutcome.cs
+@@ -0,0 +1,37 @@
++namespace ScientificClinics.Application.Security
++{
++    /// <summary>
++    /// Result of a state-changing service call: first "was the caller allowed" (<see cref="Access"/>), then
++    /// "did it work" (<see cref="Succeeded"/>). <see cref="Message"/> is an optional Arabic text the controller
++    /// may show instead of its default message (for example "already closed").
++    /// </summary>
++    public sealed class ActionOutcome
++    {
++        private ActionOutcome(AccessResult access, bool succeeded, string? message)
++        {
++            Access = access;
++            Succeeded = succeeded;
++            Message = message;
++        }
++
++        public AccessResult Access { get; }
++
++        public bool Succeeded { get; }
++
++        public string? Message { get; }
++
++        /// <summary>True when the caller was refused (not found or not allowed); nothing was changed.</summary>
++        public bool IsDenied => Access != AccessResult.Ok;
++
++        public static ActionOutcome Success(string? message = null) => new(AccessResult.Ok, true, message);
++
++        public static ActionOutcome Failure(string? message = null) => new(AccessResult.Ok, false, message);
++
++        public static ActionOutcome NotFound() => new(AccessResult.NotFound, false, null);
++
++        public static ActionOutcome Forbidden() => new(AccessResult.Forbidden, false, null);
++
++        /// <summary>Turns a failed access check into an outcome (use only when <paramref name="access"/> is not Ok).</summary>
++        public static ActionOutcome FromAccess(AccessResult access) => new(access, false, null);
++    }
++}
+diff --git a/ScientificClinics.Application/Security/Actor.cs b/ScientificClinics.Application/Security/Actor.cs
+new file mode 100644
+index 0000000..ab579ef
+--- /dev/null
++++ b/ScientificClinics.Application/Security/Actor.cs
+@@ -0,0 +1,17 @@
++namespace ScientificClinics.Application.Security
++{
++    /// <summary>
++    /// Who is performing an action. Controllers build it from the signed-in user (never from a form field) and
++    /// pass it to the services, so the ownership / role checks live in the services and cannot be skipped by a
++    /// controller that forgets them.
++    /// </summary>
++    public sealed record Actor(string? UserId, bool IsAdmin)
++    {
++        /// <summary>True when a real user id is present (an anonymous caller has none).</summary>
++        public bool IsSignedIn => !string.IsNullOrEmpty(UserId);
++
++        /// <summary>True when this actor is the user with the given id. Always false for an anonymous actor.</summary>
++        public bool Is(string? userId) =>
++            IsSignedIn && string.Equals(UserId, userId, StringComparison.Ordinal);
++    }
++}
+diff --git a/ScientificClinics.Application/ِAccountService/AccountService.cs b/ScientificClinics.Application/ِAccountService/AccountService.cs
+index f616a0c..fef4c93 100644
+--- a/ScientificClinics.Application/ِAccountService/AccountService.cs
++++ b/ScientificClinics.Application/ِAccountService/AccountService.cs
+@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
+ using Microsoft.Extensions.Logging;
+ using ScientificClinics.Application.Dtos;
+ using ScientificClinics.Application.FileServices;
++using ScientificClinics.Application.Security;
+ using ScientificClinics.Domain.Entities;
+ using ScientificClinics.Domain.Interfaces;
+ using ScientificClinics.Infrastructure;
+@@ -123,10 +124,27 @@ namespace ScientificClinics.Application._ِAccountService
+             var user = await _dbContext.Users.FirstOrDefaultAsync(u => u.Id == userId);
+             return user?.Balance >= value;
+         }
+-        public bool Update(userProfileEdit profileEdit)
++        public ActionOutcome UpdateProfile(userProfileEdit profileEdit, Actor actor)
+         {
+-            ApplicationUser user = GetById(profileEdit.Id);
+-            if (user != null)
++            // S4: the form Id is not trusted. Only the signed-in user may edit, and only themselves.
++            if (!actor.Is(profileEdit.Id))
++            {
++                return ActionOutcome.Forbidden();
++            }
++
++            ApplicationUser user = GetById(actor.UserId!);
++            if (user == null)
++            {
++                return ActionOutcome.NotFound();
++            }
++
++            // Another account must not be able to take over this e-mail (login looks users up by e-mail).
++            if (!string.Equals(user.Email, profileEdit.Email, StringComparison.OrdinalIgnoreCase) &&
++                _dbContext.Users.Any(u => u.Id != user.Id && !u.IsDeleted && u.Email == profileEdit.Email))
++            {
++                return ActionOutcome.Failure();
++            }
++
+             {
+                 string imageUrl = user.ProfileImage;
+                 if (profileEdit.ImageFile != null)
+@@ -146,9 +164,8 @@ namespace ScientificClinics.Application._ِAccountService
+                 user.Summary = profileEdit.Summery;
+                 user.UniversityId = profileEdit.univercityId;
+                  _unitOfWork.SaveChanges();
+-                return true;
++                return ActionOutcome.Success();
+             }
+-            return false;
+         }
+ 
+         public List<SpacificData> GetFaculties()
+@@ -178,9 +195,13 @@ namespace ScientificClinics.Application._ِAccountService
+             return _dbContext.Countries.Select(c => new SpacificData() { Id = c.Id, Name = c.ArCountryName }).ToList();
+         }
+ 
+-        public  async Task<(bool Succeeded, string[] errors)> ChangePassword(string UserId, string Password, string NewPassword)
++        public  async Task<(bool Succeeded, string[] errors)> ChangePassword(Actor actor, string Password, string NewPassword)
+         {
+-            ApplicationUser applicationUser = GetById(UserId);
++            if (!actor.IsSignedIn)
++            {
++                return (false, null);
++            }
++            ApplicationUser applicationUser = GetById(actor.UserId!);
+             if (applicationUser != null)
+             {
+                 var result = await _userManager.ChangePasswordAsync(applicationUser, Password, NewPassword);
+@@ -207,18 +228,33 @@ namespace ScientificClinics.Application._ِAccountService
+ 
+ 
+         }
+-        public bool Delete(string userId)
++        public async Task<ActionOutcome> DeleteAsync(string userId, Actor actor)
+         {
++            if (!actor.IsAdmin)
++            {
++                return ActionOutcome.Forbidden();
++            }
++            if (actor.Is(userId))
++            {
++                // Deleting yourself would lock the only admin out of the site.
++                return ActionOutcome.Failure("لا يمكنك حذف حسابك الشخصي");
++            }
++
+             ApplicationUser userdb = GetById(userId);
+ 
+             if (userdb == null)
+             {
+-                return false;
++                return ActionOutcome.NotFound();
+             }
+             userdb.IsDeleted = true;
+-            Update(userdb);
+-            _unitOfWork.SaveChanges();
+-            return true;
++            // Rotating the stamp saves the user (IsDeleted included) and invalidates every cookie of that user.
++            var result = await _userManager.UpdateSecurityStampAsync(userdb);
++            if (!result.Succeeded)
++            {
++                _logger.LogError("Soft-deleting user {UserId} failed: {Errors}", userId, string.Join("; ", result.Errors.Select(e => e.Description)));
++                return ActionOutcome.Failure();
++            }
++            return ActionOutcome.Success();
+         }
+ 
+         public async Task<bool> RetriveBalance(string UserId, decimal Value)
+diff --git a/ScientificClinics.Application/ِAccountService/IAccountService.cs b/ScientificClinics.Application/ِAccountService/IAccountService.cs
+index 09bf274..76a27d9 100644
+--- a/ScientificClinics.Application/ِAccountService/IAccountService.cs
++++ b/ScientificClinics.Application/ِAccountService/IAccountService.cs
+@@ -4,6 +4,7 @@ using System.Linq;
+ using System.Text;
+ using System.Threading.Tasks;
+ using ScientificClinics.Application.Dtos;
++using ScientificClinics.Application.Security;
+ using ScientificClinics.Domain.Entities;
+ using ScientificClinics.Domain.Interfaces;
+ using static ScientificClinics.Application.Dtos.Account;
+@@ -20,15 +21,24 @@ namespace ScientificClinics.Application._ِAccountService
+         public ApplicationUser GetData(string UserId);
+         public ApplicationUser GetById (string UserId);
+         public ApplicationUser GetByEmail(string UserId);
+-        public bool Update(userProfileEdit profileEdit);
+-        public Task<(bool Succeeded, string[] errors)> ChangePassword (string UserId, string Password, string newPassword);
++        /// <summary>
++        /// Edits the actor's OWN profile. profileEdit.Id must equal the actor's id (otherwise Forbidden); the user is
++        /// always taken from the actor, never from the form. Fails (Failure) when the e-mail belongs to another account.
++        /// </summary>
++        public ActionOutcome UpdateProfile(userProfileEdit profileEdit, Actor actor);
++        /// <summary>Changes the actor's own password (the old password is required).</summary>
++        public Task<(bool Succeeded, string[] errors)> ChangePassword (Actor actor, string Password, string newPassword);
+         public List<SpacificData> GetFaculties();
+         public List<SpacificData> GetCities();
+         public List<SpacificData> GetUniversities();
+         public List<SpacificData> GetSpecialities();
+         public List<SpacificData> GetCountries();
+         public List<UserManagement.User> GetUsers();
+-        public bool Delete(string userId);
++        /// <summary>
++        /// Soft-deletes a user. Admin only; an admin cannot delete their own account. The security stamp is rotated so
++        /// every cookie the user holds stops being valid (see ActiveUserValidator for the per-request check).
++        /// </summary>
++        public Task<ActionOutcome> DeleteAsync(string userId, Actor actor);
+ 
+         /// <summary>
+         /// Creates the user and assigns its role in ONE transaction: the very first user ever created becomes
+diff --git a/ScientificClinics.Tests/AppTestBase.cs b/ScientificClinics.Tests/AppTestBase.cs
+new file mode 100644
+index 0000000..7e8cef9
+--- /dev/null
++++ b/ScientificClinics.Tests/AppTestBase.cs
+@@ -0,0 +1,210 @@
++using System.Net;
++using System.Text.RegularExpressions;
++using Microsoft.AspNetCore.Mvc.Testing;
++using Microsoft.EntityFrameworkCore;
++using Microsoft.Extensions.DependencyInjection;
++using Microsoft.Extensions.Hosting;
++using ScientificClinics.Application.ReminderService;
++using ScientificClinics.Domain.Entities;
++using ScientificClinics.Infrastructure;
++using Xunit;
++
++namespace ScientificClinics.Tests;
++
++/// <summary>
++/// Runs the real app against a THROW-AWAY SQL Server database (migrations applied, so the role seed is real).
++/// Connection string: env var SC_TEST_CONNECTION, default Server=.;Database=ScientificClinicsDb_Tests;Trusted_Connection=True;TrustServerCertificate=True;
++/// The database is dropped and recreated once per test run. Never point it at your real database.
++/// ONE instance is shared by every test class of the "App" collection (see AppCollection), so the classes run one after
++/// another against the same database; two instances would drop each other's database.
++/// </summary>
++public class SqlServerAppFactory : WebApplicationFactory<Program>
++{
++    private static readonly string Connection = Environment.GetEnvironmentVariable("SC_TEST_CONNECTION")
++        ?? "Server=.;Database=ScientificClinicsDb_Tests;Trusted_Connection=True;TrustServerCertificate=True;";
++
++    public SqlServerAppFactory()
++    {
++        if (!Connection.Contains("_Tests", StringComparison.OrdinalIgnoreCase))
++            throw new InvalidOperationException("Refusing to run: the test database name must contain '_Tests'.");
++        using var scope = Services.CreateScope();
++        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
++        db.Database.EnsureDeleted();
++        db.Database.Migrate();
++    }
++
++    protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
++    {
++        builder.UseSetting("ConnectionStrings:ScientificClinicsConnection", Connection);
++
++        // The reminder timer queries the database the moment the host starts (before the schema exists in the
++        // throw-away database). Tests do not need it; Phase 3 turns it into a proper BackgroundService.
++        builder.ConfigureServices(services =>
++        {
++            foreach (var d in services.Where(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(ReminderService)).ToList())
++                services.Remove(d);
++        });
++    }
++}
++
++[CollectionDefinition("App")]
++public class AppCollection : ICollectionFixture<SqlServerAppFactory> { }
++
++public sealed record TestUser(HttpClient Client, string Email, string Id);
++
++/// <summary>
++/// Shared helpers. Users are created through the real Register form (the first account becomes Admin) and logged in
++/// through the real Login form; marketplace data (categories, clinics, schedules, reservations) is inserted straight
++/// into the test database, which is much faster than driving the forms and does not write image files into wwwroot.
++/// </summary>
++public abstract class AppTestBase
++{
++    protected readonly SqlServerAppFactory Factory;
++    protected const string Password = "Test@1234";
++    protected const string AdminEmail = "admin@test.local";
++    private static readonly SemaphoreSlim Gate = new(1, 1);   // the first registered account must be the Admin
++    private static bool _adminCreated;
++
++    protected AppTestBase(SqlServerAppFactory factory) => Factory = factory;
++
++    protected HttpClient NewClient() => Factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = true });
++
++    protected static async Task<string> Token(HttpClient c, string url)
++    {
++        var html = await (await c.GetAsync(url)).Content.ReadAsStringAsync();
++        var m = Regex.Match(html, @"name=""__RequestVerificationToken""[^>]*value=""([^""]+)""");
++        Assert.True(m.Success, "no antiforgery token on " + url);
++        return m.Groups[1].Value;
++    }
++
++    protected async Task EnsureAdminExists()
++    {
++        await Gate.WaitAsync();
++        try
++        {
++            if (_adminCreated) return;
++            await Register(NewClient(), AdminEmail);   // first account => Admin (AccountService.RegisterAsync)
++            _adminCreated = true;
++        }
++        finally { Gate.Release(); }
++    }
++
++    protected async Task Register(HttpClient c, string email)
++    {
++        var res = await c.PostAsync("/Account/Register", new FormUrlEncodedContent(new Dictionary<string, string>
++        {
++            ["Email"] = email, ["Password"] = Password, ["ConfirmPassword"] = Password, ["ArName"] = "اختبار",
++            ["__RequestVerificationToken"] = await Token(c, "/Account/Register"),
++        }));
++        Assert.Equal(HttpStatusCode.Redirect, res.StatusCode);
++    }
++
++    protected async Task<HttpClient> LoginAs(string email)
++    {
++        var c = NewClient();
++        var res = await c.PostAsync("/Account/Login", new FormUrlEncodedContent(new Dictionary<string, string>
++        {
++            ["Email"] = email, ["Password"] = Password,
++            ["__RequestVerificationToken"] = await Token(c, "/Account/Login"),
++        }));
++        Assert.Equal(HttpStatusCode.Redirect, res.StatusCode);
++        return c;
++    }
++
++    protected async Task<HttpClient> NewUser() => (await NewAccount()).Client;
++
++    /// <summary>A new, signed-in, ordinary user (role User) with a known e-mail and id.</summary>
++    protected async Task<TestUser> NewAccount()
++    {
++        await EnsureAdminExists();
++        var email = $"user{Guid.NewGuid():N}@test.local";
++        await Register(NewClient(), email);
++        return new TestUser(await LoginAs(email), email, UserId(email));
++    }
++
++    protected async Task<HttpClient> AdminClient()
++    {
++        await EnsureAdminExists();
++        return await LoginAs(AdminEmail);
++    }
++
++    // ---- direct database access (seeding and assertions) ----
++    protected T Db<T>(Func<ApplicationDbContext, T> work)
++    {
++        using var scope = Factory.Services.CreateScope();
++        return work(scope.ServiceProvider.GetRequiredService<ApplicationDbContext>());
++    }
++
++    protected string UserId(string email) => Db(db => db.Users.AsNoTracking().Single(u => u.Email == email).Id);
++
++    protected (int ClinicId, int ScheduleId) SeedClinic(string ownerId, string name = "عيادة اختبار")
++    {
++        return Db(db =>
++        {
++            var cat = new ClinicCategory { Name = "قسم", Description = "d", ImageUrl = "x.png", CreatedAt = DateOnly.FromDateTime(DateTime.Today) };
++            db.tblClinicCategory.Add(cat);
++            db.SaveChanges();
++            var sub = new ClinicSubCategory { Name = "فرعي", Description = "d", ImageUrl = "x.png", ClinicCategoryId = cat.Id, CreatedAt = DateOnly.FromDateTime(DateTime.Today) };
++            db.clinicSubCategories.Add(sub);
++            db.SaveChanges();
++            var clinic = new Clinic
++            {
++                Name = name, Description = "d", Mobile = "123", ApplicationUserId = ownerId, Fees = 5, ImageUrl = "x.png",
++                ClinicCategoryId = cat.Id, ClinicSubCategoryId = sub.Id, IsVerified = true, CreatedAt = DateOnly.FromDateTime(DateTime.Today)
++            };
++            db.tblClinic.Add(clinic);
++            db.SaveChanges();
++            var schedule = new AppointmentSchedule { ClinicId = clinic.Id, day = 1, from = new TimeOnly(9, 0), to = new TimeOnly(17, 0) };
++            db.appointmentSchedules.Add(schedule);
++            db.SaveChanges();
++            return (clinic.Id, schedule.Id);
++        });
++    }
++
++    protected int SeedReservation(int clinicId, string patientId, decimal fees = 10m)
++    {
++        return Db(db =>
++        {
++            var date = DateOnly.FromDateTime(DateTime.Today.AddDays(3));
++            var r = new ClinicReservation
++            {
++                ClinicId = clinicId, PatientUserId = patientId, ConsultationTimeinMinutes = 30, FeesConsultationTimeinMinutes = fees, IsPaid = true,
++                AppointmentDate = date, DayOfWeek = (int)date.DayOfWeek, BookingDate = DateTime.Now,
++                startTime = new TimeOnly(9, 0), endTime = new TimeOnly(9, 30)
++            };
++            db.clinicReservation.Add(r);
++            db.SaveChanges();
++            return r.Id;
++        });
++    }
++
++    protected void SetBalance(string userId, decimal balance) =>
++        Db(db => { var u = db.Users.Single(x => x.Id == userId); u.Balance = balance; db.SaveChanges(); return 0; });
++
++    // ---- requests ----
++    /// <summary>POST with a valid antiforgery token taken from a page the same client just opened.</summary>
++    protected static async Task<HttpResponseMessage> PostForm(HttpClient c, string url, params (string Key, string Value)[] fields)
++    {
++        var form = fields.ToDictionary(f => f.Key, f => f.Value);
++        form["__RequestVerificationToken"] = await Token(c, "/");
++        return await c.PostAsync(url, new FormUrlEncodedContent(form));
++    }
++
++    /// <summary>POST with NO token (what an anonymous attacker or a script would send).</summary>
++    protected static Task<HttpResponseMessage> PostBare(HttpClient c, string url, params (string Key, string Value)[] fields) =>
++        c.PostAsync(url, new FormUrlEncodedContent(fields.ToDictionary(f => f.Key, f => f.Value)));
++
++    protected static string Where(HttpResponseMessage r) => r.Headers.Location?.OriginalString ?? "";
++
++    protected static void AssertLoginRedirect(HttpResponseMessage r, string what)
++    {
++        Assert.True(r.StatusCode == HttpStatusCode.Redirect && Where(r).Contains("/Account/Login") && Where(r).Contains("ReturnUrl"),
++            $"{what}: expected a redirect to the login page, got {(int)r.StatusCode} {Where(r)}");
++    }
++
++    protected static void AssertAccessDenied(HttpResponseMessage r, string what)
++    {
++        Assert.True(r.StatusCode == HttpStatusCode.Redirect && Where(r).Contains("/Account/AccessDenied"),
++            $"{what}: expected the AccessDenied redirect, got {(int)r.StatusCode} {Where(r)}");
++    }
++}
+diff --git a/ScientificClinics.Tests/AuthorizationTests.cs b/ScientificClinics.Tests/AuthorizationTests.cs
+new file mode 100644
+index 0000000..887e931
+--- /dev/null
++++ b/ScientificClinics.Tests/AuthorizationTests.cs
+@@ -0,0 +1,558 @@
++using System.Net;
++using Microsoft.AspNetCore.Authorization;
++using Microsoft.AspNetCore.Authorization.Infrastructure;
++using Microsoft.AspNetCore.Mvc.Controllers;
++using Microsoft.AspNetCore.Mvc.Infrastructure;
++using Microsoft.Extensions.DependencyInjection;
++using Xunit;
++
++namespace ScientificClinics.Tests;
++
++/// <summary>
++/// Phase 2: default-deny, role checks and ownership checks. Every test here is NEGATIVE first (the wrong person is
++/// refused and NOTHING changed in the database); the allowed path is checked next to it so a denial can never be the
++/// result of a broken request.
++///   anonymous            -> 302 to /Account/Login?ReturnUrl=...
++///   signed in, wrong role / not the owner -> 302 to /Account/AccessDenied (that page answers 403)
++///   id that does not exist -> 404
++/// Runs against the throw-away database from AppTestBase (SC_TEST_CONNECTION, name must contain _Tests).
++/// </summary>
++[Collection("App")]
++public class AuthorizationTests : AppTestBase
++{
++    public AuthorizationTests(SqlServerAppFactory factory) : base(factory) { }
++
++    // ------------------------------------------------------------------ default-deny
++
++    // The exact set of actions that may be opened without signing in. Adding [AllowAnonymous] anywhere else fails this test.
++    private static readonly string[] PublicActions =
++    {
++        "Account/AccessDenied", "Account/Login", "Account/Logout", "Account/Register",
++        "Clinic/ClinicsByCategory", "Clinic/Details",
++        "Home/Error", "Home/Index", "Home/Privacy",
++    };
++
++    [Fact]
++    public async Task Fallback_policy_requires_a_signed_in_user_and_the_anonymous_list_is_exactly_the_public_pages()
++    {
++        var fallback = await Factory.Services.GetRequiredService<IAuthorizationPolicyProvider>().GetFallbackPolicyAsync();
++        Assert.NotNull(fallback);
++        Assert.Contains(fallback!.Requirements, r => r is DenyAnonymousAuthorizationRequirement);
++
++        // EndpointMetadata holds the [AllowAnonymous] attributes of the action and of its controller.
++        var anonymous = Factory.Services.GetRequiredService<IActionDescriptorCollectionProvider>().ActionDescriptors.Items
++            .OfType<ControllerActionDescriptor>()
++            .Where(a => a.EndpointMetadata.OfType<IAllowAnonymous>().Any())
++            .Select(a => $"{a.ControllerName}/{a.ActionName}")
++            .Distinct().OrderBy(s => s, StringComparer.Ordinal).ToArray();
++
++        Assert.Equal(PublicActions.OrderBy(s => s, StringComparer.Ordinal).ToArray(), anonymous);
++    }
++
++    private static readonly string[] ProtectedPages =
++    {
++        "/Clinic/Get", "/Clinic/Create", "/Clinic/Edit/1", "/Clinic", "/Clinic/GetSubCatByMainCatID?MainCatId=1",
++        "/ClinicReservation", "/ClinicReservation/MyBookings", "/ClinicReservation/BookingsOnMyClinics", "/ClinicReservation/Get",
++        "/ClinicReservation/Create?clinicId=1", "/ClinicReservation/Details/1", "/ClinicReservation/GetInterval?clinicId=1&date=2030-01-07&interval=30",
++        "/ClinicCategory", "/ClinicCategory/Create", "/ClinicCategory/Details/1", "/ClinicCategory/Edit/1",
++        "/ClinicSubCategory/GetByMainCategoryId?MainCatId=1", "/ClinicSubCategory/Create?MainCatId=1", "/ClinicSubCategory/Details/1", "/ClinicSubCategory/Edit/1",
++        "/AppointmentSchedule/Get?ClinicId=1", "/AppointmentSchedule/Create?ClinicId=1", "/AppointmentSchedule/Edit/1",
++        "/User", "/User/Add", "/User/Edit?userId=x",
++        "/Account/Profile?userId=x", "/Account/Edit?userId=x",
++        "/Meeting/Create/1", "/Meeting/Join?Id=1&channel=x",
++    };
++
++    [Fact]
++    public async Task Anonymous_visitor_is_sent_to_login_for_every_protected_page()
++    {
++        var c = NewClient();
++        foreach (var url in ProtectedPages)
++            AssertLoginRedirect(await c.GetAsync(url), "GET " + url);
++    }
++
++    [Fact]
++    public async Task Anonymous_POST_to_a_state_changing_action_is_sent_to_login_and_does_nothing()
++    {
++        var owner = await NewAccount();
++        var (clinicId, scheduleId) = SeedClinic(owner.Id);
++        var patient = await NewAccount();
++        int reservationId = SeedReservation(clinicId, patient.Id);
++        var c = NewClient();
++
++        var posts = new (string Url, (string, string)[] Fields)[]
++        {
++            ("/Clinic/Delete", new[] { ("id", clinicId.ToString()) }),
++            ("/Clinic/Verified", new[] { ("id", clinicId.ToString()) }),
++            ("/Clinic/Edit", new[] { ("Id", clinicId.ToString()), ("Name", "hacked") }),
++            ("/ClinicCategory/Delete", new[] { ("id", "1") }),
++            ("/ClinicSubCategory/Delete", new[] { ("id", "1") }),
++            ("/AppointmentSchedule/Delete", new[] { ("id", scheduleId.ToString()) }),
++            ("/ClinicReservation/Approved", new[] { ("Id", reservationId.ToString()), ("approved", "true") }),
++            ("/ClinicReservation/Finish", new[] { ("Id", reservationId.ToString()) }),
++            ("/ClinicReservation/Finish1", new[] { ("Id", reservationId.ToString()) }),
++            ("/ClinicReservation/Finish2", new[] { ("Id", reservationId.ToString()) }),
++            ("/ClinicReservation/Cancel1", new[] { ("Id", reservationId.ToString()) }),
++            ("/ClinicReservation/Cancel2", new[] { ("Id", reservationId.ToString()) }),
++            ("/ClinicReservation/Leave", new[] { ("id", reservationId.ToString()), ("TakenTime", "1") }),
++            ("/ClinicReservation/Rating", new[] { ("Id", reservationId.ToString()), ("Rating", "1") }),
++            ("/User/Delete", new[] { ("userId", owner.Id) }),
++        };
++        foreach (var (url, fields) in posts)
++            AssertLoginRedirect(await PostBare(c, url, fields), "POST " + url);
++
++        // nothing happened
++        Assert.False(Db(db => db.tblClinic.Single(x => x.Id == clinicId).IsDeleted));
++        Assert.Equal("عيادة اختبار", Db(db => db.tblClinic.Single(x => x.Id == clinicId).Name));
++        Assert.Equal(1, Db(db => db.appointmentSchedules.Count(x => x.Id == scheduleId)));
++        var r = Db(db => db.clinicReservation.Single(x => x.Id == reservationId));
++        Assert.Equal("Pending", r.ClinicReservationStatus.ToString());
++        Assert.Null(r.Approved);
++        Assert.False(Db(db => db.Users.Single(x => x.Id == owner.Id).IsDeleted));
++    }
++
++    [Fact]
++    public async Task Public_pages_open_without_signing_in()
++    {
++        var c = NewClient();
++        foreach (var url in new[] { "/", "/Home/Privacy", "/Account/Login", "/Account/Register", "/Clinic/ClinicsByCategory?categoryId=1", "/Home/Error", "/css/site.css" })
++            Assert.Equal(HttpStatusCode.OK, (await c.GetAsync(url)).StatusCode);
++
++        Assert.Equal(HttpStatusCode.Forbidden, (await c.GetAsync("/Account/AccessDenied")).StatusCode);
++        // a public page answers 404 for a missing id; it must not bounce the visitor to the login page
++        Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync("/Clinic/Details/999999")).StatusCode);
++
++        var owner = await NewAccount();
++        var (clinicId, _) = SeedClinic(owner.Id);
++        Assert.Equal(HttpStatusCode.OK, (await c.GetAsync("/Clinic/Details/" + clinicId)).StatusCode);
++    }
++
++    [Fact]
++    public async Task Logout_is_allowed_without_a_session()
++    {
++        var c = NewClient();
++        var res = await PostForm(c, "/Account/Logout");
++        Assert.Equal(HttpStatusCode.Redirect, res.StatusCode);
++        Assert.DoesNotContain("/Account/Login", Where(res));
++    }
++
++    [Fact]
++    public async Task Other_origins_are_not_allowed_by_CORS()
++    {
++        var req = new HttpRequestMessage(HttpMethod.Get, "/");
++        req.Headers.Add("Origin", "https://evil.example");
++        var res = await NewClient().SendAsync(req);
++        Assert.False(res.Headers.Contains("Access-Control-Allow-Origin"));
++
++        var preflight = new HttpRequestMessage(HttpMethod.Options, "/Account/Login");
++        preflight.Headers.Add("Origin", "https://evil.example");
++        preflight.Headers.Add("Access-Control-Request-Method", "POST");
++        Assert.False((await NewClient().SendAsync(preflight)).Headers.Contains("Access-Control-Allow-Origin"));
++    }
++
++    // ------------------------------------------------------------------ roles
++
++    [Fact]
++    public async Task Ordinary_user_gets_AccessDenied_on_every_admin_page()
++    {
++        var u = await NewAccount();
++        foreach (var url in new[]
++                 {
++                     "/Clinic", "/ClinicReservation", "/ClinicReservation/Details/1",
++                     "/ClinicCategory", "/ClinicCategory/Create", "/ClinicCategory/Details/1", "/ClinicCategory/Edit/1",
++                     "/ClinicSubCategory/GetByMainCategoryId?MainCatId=1", "/ClinicSubCategory/Create?MainCatId=1", "/ClinicSubCategory/Details/1", "/ClinicSubCategory/Edit/1",
++                     "/User", "/User/Add", "/User/Edit?userId=x",
++                 })
++            AssertAccessDenied(await u.Client.GetAsync(url), "GET " + url);
++    }
++
++    [Fact]
++    public async Task Ordinary_user_cannot_run_the_admin_only_actions_and_nothing_changes()
++    {
++        var owner = await NewAccount();
++        var (clinicId, _) = SeedClinic(owner.Id);
++        // a clinic that is NOT verified, to see that Verified is refused to the owner too
++        Db(db => { var c = db.tblClinic.Single(x => x.Id == clinicId); c.IsVerified = false; db.SaveChanges(); return 0; });
++        var patient = await NewAccount();
++        int reservationId = SeedReservation(clinicId, patient.Id);
++        var other = await NewAccount();
++
++        foreach (var who in new[] { owner.Client, patient.Client, other.Client })
++        {
++            AssertAccessDenied(await PostForm(who, "/Clinic/Verified", ("id", clinicId.ToString())), "Verified");
++            AssertAccessDenied(await PostForm(who, "/ClinicReservation/Cancel2", ("Id", reservationId.ToString())), "Cancel2");
++            AssertAccessDenied(await PostForm(who, "/ClinicReservation/Finish1", ("Id", reservationId.ToString())), "Finish1");
++            AssertAccessDenied(await PostForm(who, "/ClinicReservation/Finish2", ("Id", reservationId.ToString())), "Finish2");
++            AssertAccessDenied(await PostForm(who, "/ClinicReservation/Leave", ("id", reservationId.ToString()), ("TakenTime", "1")), "Leave");
++            AssertAccessDenied(await PostForm(who, "/ClinicCategory/Delete", ("id", "1")), "ClinicCategory/Delete");
++            AssertAccessDenied(await PostForm(who, "/ClinicSubCategory/Delete", ("id", "1")), "ClinicSubCategory/Delete");
++            AssertAccessDenied(await PostForm(who, "/User/Delete", ("userId", patient.Id)), "User/Delete");
++            AssertAccessDenied(await PostForm(who, "/User/Add", ("Name", "x"), ("Email", "x@x.com"), ("Password", Password), ("ConfirmPassword", Password)), "User/Add");
++            AssertAccessDenied(await PostForm(who, "/User/Edit", ("Id", patient.Id), ("Name", "hacked"), ("Email", patient.Email)), "User/Edit");
++        }
++
++        Assert.False(Db(db => db.tblClinic.Single(x => x.Id == clinicId).IsVerified));
++        Assert.Equal("Pending", Db(db => db.clinicReservation.Single(x => x.Id == reservationId).ClinicReservationStatus).ToString());
++        Assert.False(Db(db => db.Users.Single(x => x.Id == patient.Id).IsDeleted));
++        Assert.Equal("اختبار", Db(db => db.Users.Single(x => x.Id == patient.Id).ArName));
++    }
++
++    [Fact]
++    public async Task Admin_can_open_the_admin_pages_and_verify_a_clinic()
++    {
++        var owner = await NewAccount();
++        var (clinicId, _) = SeedClinic(owner.Id);
++        Db(db => { var c = db.tblClinic.Single(x => x.Id == clinicId); c.IsVerified = false; db.SaveChanges(); return 0; });
++        var patient = await NewAccount();
++        int reservationId = SeedReservation(clinicId, patient.Id);
++        var admin = await AdminClient();
++
++        Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/ClinicReservation/Details/" + reservationId)).StatusCode);
++        Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/ClinicCategory")).StatusCode);
++
++        Assert.Equal(HttpStatusCode.Redirect, (await PostForm(admin, "/Clinic/Verified", ("id", clinicId.ToString()))).StatusCode);
++        Assert.True(Db(db => db.tblClinic.Single(x => x.Id == clinicId).IsVerified));
++
++        Assert.Equal(HttpStatusCode.Redirect, (await PostForm(admin, "/ClinicReservation/Cancel2", ("Id", reservationId.ToString()))).StatusCode);
++        Assert.Equal("Cancelled", Db(db => db.clinicReservation.Single(x => x.Id == reservationId).ClinicReservationStatus).ToString());
++
++        Assert.Equal(HttpStatusCode.NotFound, (await PostForm(admin, "/Clinic/Verified", ("id", "999999"))).StatusCode);
++    }
++
++    // ------------------------------------------------------------------ ownership: clinics
++
++    [Fact]
++    public async Task Stranger_cannot_open_edit_or_delete_somebody_elses_clinic()
++    {
++        var a = await NewAccount();
++        var b = await NewAccount();
++        var (clinicId, _) = SeedClinic(a.Id);
++        var catId = Db(db => db.tblClinic.Single(x => x.Id == clinicId).ClinicCategoryId);
++        var subId = Db(db => db.tblClinic.Single(x => x.Id == clinicId).ClinicSubCategoryId);
++
++        AssertAccessDenied(await b.Client.GetAsync("/Clinic/Edit/" + clinicId), "GET Clinic/Edit");
++        AssertAccessDenied(await PostForm(b.Client, "/Clinic/Edit",
++            ("Id", clinicId.ToString()), ("Name", "hacked"), ("Description", "hacked"), ("Mobile", "999"), ("Fees", "1"),
++            ("ClinicCategoryId", catId.ToString()), ("ClinicSubCategoryId", subId.ToString())), "POST Clinic/Edit");
++        AssertAccessDenied(await PostForm(b.Client, "/Clinic/Delete", ("id", clinicId.ToString())), "POST Clinic/Delete");
++
++        var clinic = Db(db => db.tblClinic.Single(x => x.Id == clinicId));
++        Assert.Equal("عيادة اختبار", clinic.Name);
++        Assert.False(clinic.IsDeleted);
++
++        // a clinic that does not exist is a 404, not a 403 and not a crash
++        Assert.Equal(HttpStatusCode.NotFound, (await b.Client.GetAsync("/Clinic/Edit/999999")).StatusCode);
++        Assert.Equal(HttpStatusCode.NotFound, (await PostForm(b.Client, "/Clinic/Delete", ("id", "999999"))).StatusCode);
++    }
++
++    [Fact]
++    public async Task Owner_and_admin_can_edit_and_the_owner_can_delete_the_clinic()
++    {
++        var a = await NewAccount();
++        var (clinicId, _) = SeedClinic(a.Id);
++        var catId = Db(db => db.tblClinic.Single(x => x.Id == clinicId).ClinicCategoryId);
++        var subId = Db(db => db.tblClinic.Single(x => x.Id == clinicId).ClinicSubCategoryId);
++        var admin = await AdminClient();
++
++        Assert.Equal(HttpStatusCode.OK, (await a.Client.GetAsync("/Clinic/Edit/" + clinicId)).StatusCode);
++        Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/Clinic/Edit/" + clinicId)).StatusCode);
++
++        var edit = await PostForm(a.Client, "/Clinic/Edit",
++            ("Id", clinicId.ToString()), ("Name", "اسم جديد"), ("Description", "d"), ("Mobile", "123"), ("Fees", "7"),
++            ("ClinicCategoryId", catId.ToString()), ("ClinicSubCategoryId", subId.ToString()));
++        Assert.Equal(HttpStatusCode.Redirect, edit.StatusCode);
++        Assert.Equal("اسم جديد", Db(db => db.tblClinic.Single(x => x.Id == clinicId).Name));
++
++        Assert.Equal(HttpStatusCode.Redirect, (await PostForm(a.Client, "/Clinic/Delete", ("id", clinicId.ToString()))).StatusCode);
++        Assert.True(Db(db => db.tblClinic.Single(x => x.Id == clinicId).IsDeleted));
++        // a deleted clinic can no longer be edited by its owner
++        Assert.Equal(HttpStatusCode.NotFound, (await a.Client.GetAsync("/Clinic/Edit/" + clinicId)).StatusCode);
++    }
++
++    // ------------------------------------------------------------------ ownership: schedules
++
++    [Fact]
++    public async Task Stranger_cannot_list_add_edit_or_delete_somebody_elses_schedule()
++    {
++        var a = await NewAccount();
++        var b = await NewAccount();
++        var (clinicId, scheduleId) = SeedClinic(a.Id);
++        var (otherClinicId, _) = SeedClinic(b.Id);
++
++        AssertAccessDenied(await b.Client.GetAsync("/AppointmentSchedule/Get?ClinicId=" + clinicId), "GET Schedule/Get");
++        AssertAccessDenied(await b.Client.GetAsync("/AppointmentSchedule/Create?ClinicId=" + clinicId), "GET Schedule/Create");
++        AssertAccessDenied(await b.Client.GetAsync("/AppointmentSchedule/Edit/" + scheduleId), "GET Schedule/Edit");
++        AssertAccessDenied(await PostForm(b.Client, "/AppointmentSchedule/Create",
++            ("ClinicId", clinicId.ToString()), ("Day", "2"), ("From", "08:00"), ("To", "10:00")), "POST Schedule/Create");
++        AssertAccessDenied(await PostForm(b.Client, "/AppointmentSchedule/Edit",
++            ("Id", scheduleId.ToString()), ("ClinicId", clinicId.ToString()), ("Day", "2"), ("From", "01:00"), ("To", "02:00")), "POST Schedule/Edit");
++        // the posted ClinicId is B's own clinic, but the schedule id is A's: the schedule's REAL clinic decides
++        AssertAccessDenied(await PostForm(b.Client, "/AppointmentSchedule/Edit",
++            ("Id", scheduleId.ToString()), ("ClinicId", otherClinicId.ToString()), ("Day", "2"), ("From", "01:00"), ("To", "02:00")), "POST Schedule/Edit with own ClinicId");
++        AssertAccessDenied(await PostForm(b.Client, "/AppointmentSchedule/Delete", ("id", scheduleId.ToString())), "POST Schedule/Delete");
++
++        var s = Db(db => db.appointmentSchedules.Single(x => x.Id == scheduleId));
++        Assert.Equal(clinicId, s.ClinicId);
++        Assert.Equal(new TimeOnly(9, 0), s.from);
++        Assert.Equal(1, Db(db => db.appointmentSchedules.Count(x => x.ClinicId == clinicId)));
++    }
++
++    [Fact]
++    public async Task Owner_can_manage_the_schedule_and_cannot_move_it_to_another_clinic()
++    {
++        var a = await NewAccount();
++        var b = await NewAccount();
++        var (clinicId, scheduleId) = SeedClinic(a.Id);
++        var (otherClinicId, _) = SeedClinic(b.Id);
++
++        Assert.Equal(HttpStatusCode.OK, (await a.Client.GetAsync("/AppointmentSchedule/Get?ClinicId=" + clinicId)).StatusCode);
++
++        var create = await PostForm(a.Client, "/AppointmentSchedule/Create", ("ClinicId", clinicId.ToString()), ("Day", "2"), ("From", "08:00"), ("To", "10:00"));
++        Assert.Equal(HttpStatusCode.Redirect, create.StatusCode);
++        Assert.Equal(2, Db(db => db.appointmentSchedules.Count(x => x.ClinicId == clinicId)));
++
++        // creating on somebody else's clinic is refused even though the form is otherwise valid
++        AssertAccessDenied(await PostForm(a.Client, "/AppointmentSchedule/Create", ("ClinicId", otherClinicId.ToString()), ("Day", "2"), ("From", "08:00"), ("To", "10:00")), "Create on B's clinic");
++        Assert.Equal(0, Db(db => db.appointmentSchedules.Count(x => x.ClinicId == otherClinicId && x.day == 2)));
++
++        // edit with a tampered ClinicId: the change is applied to the schedule but it stays on A's clinic
++        var edit = await PostForm(a.Client, "/AppointmentSchedule/Edit", ("Id", scheduleId.ToString()), ("ClinicId", otherClinicId.ToString()), ("Day", "3"), ("From", "10:00"), ("To", "12:00"));
++        Assert.Equal(HttpStatusCode.Redirect, edit.StatusCode);
++        Assert.Contains("ClinicId=" + clinicId, Where(edit));
++        var s = Db(db => db.appointmentSchedules.Single(x => x.Id == scheduleId));
++        Assert.Equal(clinicId, s.ClinicId);
++        Assert.Equal(3, s.day);
++
++        Assert.Equal(HttpStatusCode.Redirect, (await PostForm(a.Client, "/AppointmentSchedule/Delete", ("id", scheduleId.ToString()))).StatusCode);
++        Assert.Equal(0, Db(db => db.appointmentSchedules.Count(x => x.Id == scheduleId)));
++    }
++
++    // ------------------------------------------------------------------ ownership: reservations
++    // A = provider (owns the clinic), B = patient, C = stranger
++
++    private async Task<(TestUser Provider, TestUser Patient, TestUser Stranger, int ClinicId, int ReservationId)> Booking()
++    {
++        var provider = await NewAccount();
++        var patient = await NewAccount();
++        var stranger = await NewAccount();
++        var (clinicId, _) = SeedClinic(provider.Id);
++        return (provider, patient, stranger, clinicId, SeedReservation(clinicId, patient.Id));
++    }
++
++    private ScientificClinics.Domain.Entities.ClinicReservation Reservation(int id) => Db(db => db.clinicReservation.Single(x => x.Id == id));
++
++    [Fact]
++    public async Task Only_the_provider_can_approve_a_booking()
++    {
++        var (provider, patient, stranger, _, id) = await Booking();
++
++        AssertAccessDenied(await PostForm(stranger.Client, "/ClinicReservation/Approved", ("Id", id.ToString()), ("approved", "true")), "stranger approves");
++        AssertAccessDenied(await PostForm(patient.Client, "/ClinicReservation/Approved", ("Id", id.ToString()), ("approved", "true")), "patient approves");
++        Assert.Null(Reservation(id).Approved);
++
++        var ok = await PostForm(provider.Client, "/ClinicReservation/Approved", ("Id", id.ToString()), ("approved", "true"));
++        Assert.Equal(HttpStatusCode.Redirect, ok.StatusCode);
++        Assert.DoesNotContain("AccessDenied", Where(ok));
++        Assert.True(Reservation(id).Approved);   // D8: saved although no e-mail server is configured in tests
++    }
++
++    [Fact]
++    public async Task Only_the_provider_can_add_a_meeting_link()
++    {
++        var (provider, patient, stranger, _, id) = await Booking();
++        const string link = "https://zoom.us/j/123456789";
++
++        AssertAccessDenied(await PostForm(stranger.Client, "/ClinicReservation/CreateMeeting", ("Id", id.ToString()), ("Link", link)), "stranger adds link");
++        AssertAccessDenied(await PostForm(patient.Client, "/ClinicReservation/CreateMeeting", ("Id", id.ToString()), ("Link", link)), "patient adds link");
++        Assert.Null(Reservation(id).ChannelName);
++
++        var ok = await PostForm(provider.Client, "/ClinicReservation/CreateMeeting", ("Id", id.ToString()), ("Link", link));
++        Assert.Equal(HttpStatusCode.Redirect, ok.StatusCode);
++        Assert.Equal(link, Reservation(id).ChannelName);   // D8: saved although the patient e-mail cannot be sent
++    }
++
++    [Fact]
++    public async Task Only_the_two_parties_can_cancel_a_booking()
++    {
++        var (provider, patient, stranger, clinicId, id) = await Booking();
++
++        AssertAccessDenied(await PostForm(stranger.Client, "/ClinicReservation/Cancel1", ("Id", id.ToString()), ("returnTo", "patient")), "stranger cancels");
++        Assert.Equal("Pending", Reservation(id).ClinicReservationStatus.ToString());
++
++        Assert.Equal(HttpStatusCode.Redirect, (await PostForm(patient.Client, "/ClinicReservation/Cancel1", ("Id", id.ToString()), ("returnTo", "patient"))).StatusCode);
++        Assert.Equal("Cancelled", Reservation(id).ClinicReservationStatus.ToString());
++
++        int id2 = SeedReservation(clinicId, patient.Id);
++        AssertAccessDenied(await PostForm(stranger.Client, "/ClinicReservation/Cancel1", ("Id", id2.ToString())), "stranger cancels 2");
++        var byProvider = await PostForm(provider.Client, "/ClinicReservation/Cancel1", ("Id", id2.ToString()), ("returnTo", "provider"));
++        Assert.Equal(HttpStatusCode.Redirect, byProvider.StatusCode);
++        Assert.Equal("Cancelled", Reservation(id2).ClinicReservationStatus.ToString());
++    }
++
++    [Fact]
++    public async Task Only_the_provider_can_finish_a_booking_and_the_money_moves_even_without_an_e_mail_server()
++    {
++        var (provider, patient, stranger, _, id) = await Booking();
++        SetBalance(patient.Id, 100m);
++
++        AssertAccessDenied(await PostForm(stranger.Client, "/ClinicReservation/Finish", ("Id", id.ToString())), "stranger finishes");
++        AssertAccessDenied(await PostForm(patient.Client, "/ClinicReservation/Finish", ("Id", id.ToString())), "patient finishes");
++        Assert.Equal("Pending", Reservation(id).ClinicReservationStatus.ToString());
++        Assert.Equal(100m, Db(db => db.Users.Single(x => x.Id == patient.Id).Balance));
++
++        var ok = await PostForm(provider.Client, "/ClinicReservation/Finish", ("Id", id.ToString()));
++        Assert.Equal(HttpStatusCode.Redirect, ok.StatusCode);
++        Assert.Equal("Confirmed", Reservation(id).ClinicReservationStatus.ToString());
++        Assert.Equal(90m, Db(db => db.Users.Single(x => x.Id == patient.Id).Balance));
++        Assert.Equal(10m, Db(db => db.Users.Single(x => x.Id == provider.Id).Balance));   // D8: e-mail failure did not roll this back
++    }
++
++    [Fact]
++    public async Task Only_the_patient_can_rate_and_only_the_patient_can_file_a_patient_complaint()
++    {
++        var (provider, patient, stranger, _, id) = await Booking();
++
++        foreach (var who in new[] { stranger.Client, provider.Client })
++        {
++            AssertAccessDenied(await PostForm(who, "/ClinicReservation/Rating", ("Id", id.ToString()), ("Rating", "5"), ("Note", "x")), "rating");
++            AssertAccessDenied(await PostForm(who, "/ClinicReservation/UserComplaint", ("id", id.ToString()), ("complaint", "x")), "user complaint");
++        }
++        var r = Reservation(id);
++        Assert.False(r.Rated);
++        Assert.Null(r.PatientComplaints);
++
++        Assert.Equal(HttpStatusCode.Redirect, (await PostForm(patient.Client, "/ClinicReservation/Rating", ("Id", id.ToString()), ("Rating", "4"), ("Note", "جيد"))).StatusCode);
++        Assert.Equal(HttpStatusCode.Redirect, (await PostForm(patient.Client, "/ClinicReservation/UserComplaint", ("id", id.ToString()), ("complaint", "شكوى"))).StatusCode);
++        r = Reservation(id);
++        Assert.True(r.Rated);
++        Assert.Equal(4, r.Rating);
++        Assert.Equal("شكوى", r.PatientComplaints);   // D8: saved although the admin e-mail cannot be sent
++    }
++
++    [Fact]
++    public async Task Only_the_provider_can_file_a_provider_complaint()
++    {
++        var (provider, patient, stranger, _, id) = await Booking();
++
++        AssertAccessDenied(await PostForm(stranger.Client, "/ClinicReservation/ProviderComplaint", ("id", id.ToString()), ("complaint", "x")), "stranger");
++        AssertAccessDenied(await PostForm(patient.Client, "/ClinicReservation/ProviderComplaint", ("id", id.ToString()), ("complaint", "x")), "patient");
++        Assert.Null(Reservation(id).ProviderComplaints);
++
++        Assert.Equal(HttpStatusCode.Redirect, (await PostForm(provider.Client, "/ClinicReservation/ProviderComplaint", ("id", id.ToString()), ("complaint", "مشكلة"))).StatusCode);
++        Assert.Equal("مشكلة", Reservation(id).ProviderComplaints);
++    }
++
++    [Fact]
++    public async Task Reservation_that_does_not_exist_is_404_for_every_reservation_action()
++    {
++        var u = await NewAccount();
++        foreach (var (url, fields) in new (string, (string, string)[])[]
++                 {
++                     ("/ClinicReservation/Approved", new[] { ("Id", "999999"), ("approved", "true") }),
++                     ("/ClinicReservation/Cancel1", new[] { ("Id", "999999") }),
++                     ("/ClinicReservation/Finish", new[] { ("Id", "999999") }),
++                     ("/ClinicReservation/Rating", new[] { ("Id", "999999"), ("Rating", "3") }),
++                     ("/ClinicReservation/UserComplaint", new[] { ("id", "999999"), ("complaint", "x") }),
++                     ("/ClinicReservation/ProviderComplaint", new[] { ("id", "999999"), ("complaint", "x") }),
++                     ("/ClinicReservation/CreateMeeting", new[] { ("Id", "999999"), ("Link", "https://zoom.us/j/1") }),
++                 })
++            Assert.Equal(HttpStatusCode.NotFound, (await PostForm(u.Client, url, fields)).StatusCode);
++    }
++
++    // ------------------------------------------------------------------ accounts
++
++    [Fact]
++    public async Task A_user_cannot_open_or_post_the_edit_page_of_another_user()
++    {
++        var a = await NewAccount();
++        var b = await NewAccount();
++
++        AssertAccessDenied(await a.Client.GetAsync("/Account/Edit?userId=" + b.Id), "GET Account/Edit of B");
++        AssertAccessDenied(await a.Client.GetAsync("/Account/Edit?userId=does-not-exist"), "GET Account/Edit of nobody");
++
++        // S4: the form Id is B's. It must not be trusted, even though A is signed in.
++        AssertAccessDenied(await PostForm(a.Client, "/Account/Edit", ("Id", b.Id), ("ArName", "اسم مخترق"), ("PhoneNumber", "111"), ("Email", b.Email)), "POST Account/Edit with B's id");
++        AssertAccessDenied(await PostForm(a.Client, "/Account/Edit", ("Id", ""), ("ArName", "اسم مخترق"), ("PhoneNumber", "111"), ("Email", b.Email)), "POST Account/Edit with empty id");
++        Assert.Equal("اختبار", Db(db => db.Users.Single(x => x.Id == b.Id).ArName));
++        Assert.Equal("اختبار", Db(db => db.Users.Single(x => x.Id == a.Id).ArName));
++    }
++
++    [Fact]
++    public async Task A_user_can_edit_their_own_profile_but_not_take_over_another_accounts_email()
++    {
++        var a = await NewAccount();
++        var b = await NewAccount();
++
++        Assert.Equal(HttpStatusCode.OK, (await a.Client.GetAsync("/Account/Edit?userId=" + a.Id)).StatusCode);
++
++        var ok = await PostForm(a.Client, "/Account/Edit", ("Id", a.Id), ("ArName", "اسم جديد"), ("PhoneNumber", "111"), ("Email", a.Email));
++        Assert.Equal(HttpStatusCode.Redirect, ok.StatusCode);
++        Assert.Equal("اسم جديد", Db(db => db.Users.Single(x => x.Id == a.Id).ArName));
++
++        // B's e-mail is taken: the edit is refused (the form is shown again) and A's e-mail is unchanged
++        var taken = await PostForm(a.Client, "/Account/Edit", ("Id", a.Id), ("ArName", "اسم ثالث"), ("PhoneNumber", "111"), ("Email", b.Email));
++        Assert.Equal(HttpStatusCode.OK, taken.StatusCode);
++        Assert.Equal(a.Email, Db(db => db.Users.Single(x => x.Id == a.Id).Email));
++        Assert.Equal("اسم جديد", Db(db => db.Users.Single(x => x.Id == a.Id).ArName));
++    }
++
++    [Fact]
++    public async Task Profile_needs_a_login_but_any_signed_in_user_can_open_one()
++    {
++        var a = await NewAccount();
++        var b = await NewAccount();
++        AssertLoginRedirect(await NewClient().GetAsync("/Account/Profile?userId=" + b.Id), "anonymous profile");
++        Assert.Equal(HttpStatusCode.OK, (await a.Client.GetAsync("/Account/Profile?userId=" + b.Id)).StatusCode);
++        Assert.Equal(HttpStatusCode.NotFound, (await a.Client.GetAsync("/Account/Profile?userId=does-not-exist")).StatusCode);
++    }
++
++    // ------------------------------------------------------------------ soft-deleted users
++
++    [Fact]
++    public async Task A_soft_deleted_user_is_signed_out_on_the_next_request_and_cannot_log_in_again()
++    {
++        var victim = await NewAccount();
++        Assert.Equal(HttpStatusCode.OK, (await victim.Client.GetAsync("/Clinic/Get")).StatusCode);
++        var admin = await AdminClient();
++
++        var del = await PostForm(admin, "/User/Delete", ("userId", victim.Id));
++        Assert.Equal(HttpStatusCode.Redirect, del.StatusCode);
++        Assert.True(Db(db => db.Users.Single(x => x.Id == victim.Id).IsDeleted));
++
++        // the browser still holds a valid cookie, but the account is gone
++        AssertLoginRedirect(await victim.Client.GetAsync("/Clinic/Get"), "deleted user, next request");
++
++        // and a fresh login with the right password does not work either
++        var fresh = NewClient();
++        var login = await fresh.PostAsync("/Account/Login", new FormUrlEncodedContent(new Dictionary<string, string>
++        {
++            ["Email"] = victim.Email, ["Password"] = Password, ["__RequestVerificationToken"] = await Token(fresh, "/Account/Login"),
++        }));
++        Assert.Equal(HttpStatusCode.OK, login.StatusCode);   // the form again, not a redirect
++        AssertLoginRedirect(await fresh.GetAsync("/Clinic/Get"), "deleted user, new login");
++    }
++
++    [Fact]
++    public async Task The_admin_cannot_delete_their_own_account()
++    {
++        var admin = await AdminClient();
++        var adminId = UserId(AdminEmail);
++        var res = await PostForm(admin, "/User/Delete", ("userId", adminId));
++        Assert.Equal(HttpStatusCode.Redirect, res.StatusCode);
++        Assert.False(Db(db => db.Users.Single(x => x.Id == adminId).IsDeleted));
++        Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/User")).StatusCode);   // still signed in
++    }
++
++    // ------------------------------------------------------------------ the Meeting pages that still exist until Phase 3
++
++    [Fact]
++    public async Task Meeting_create_and_join_are_refused_to_people_who_are_not_in_the_booking()
++    {
++        var (provider, patient, stranger, _, id) = await Booking();
++        // Agora is not configured in tests, so the allowed path answers 503; a stranger must be refused BEFORE or INSTEAD of that,
++        // and nothing may be written either way.
++        var res = await stranger.Client.GetAsync("/Meeting/Join?Id=" + id + "&channel=x");
++        Assert.True(res.StatusCode is HttpStatusCode.ServiceUnavailable or HttpStatusCode.Redirect, $"got {(int)res.StatusCode}");
++        if (res.StatusCode == HttpStatusCode.Redirect) AssertAccessDenied(res, "Meeting/Join");
++        Assert.Null(Reservation(id).ChannelName);
++    }
++}
+diff --git a/ScientificClinics.Tests/NavSmokeTests.cs b/ScientificClinics.Tests/NavSmokeTests.cs
+index 5f5571f..0850146 100644
+--- a/ScientificClinics.Tests/NavSmokeTests.cs
++++ b/ScientificClinics.Tests/NavSmokeTests.cs
+@@ -1,100 +1,17 @@
+ using System.Net;
+ using System.Text.RegularExpressions;
+-using Microsoft.AspNetCore.Mvc.Testing;
+-using Microsoft.EntityFrameworkCore;
+-using Microsoft.Extensions.DependencyInjection;
+-using ScientificClinics.Infrastructure;
+ using Xunit;
+ 
+ namespace ScientificClinics.Tests;
+ 
+ /// <summary>
+-/// Runs the real app against a THROW-AWAY SQL Server database (migrations applied, so the role seed is real).
+-/// Connection string: env var SC_TEST_CONNECTION, default Server=.;Database=ScientificClinicsDb_Tests;Trusted_Connection=True;TrustServerCertificate=True;
+-/// The database is dropped and recreated once per test run. Never point it at your real database.
+-/// Users are created through the real Register form (the first account becomes Admin) and logged in through the real Login form.
++/// Navigation smoke tests. The factory, the helpers (Register / LoginAs / NewUser / Token ...) and the throw-away
++/// database now live in AppTestBase.cs and are shared with AuthorizationTests.
+ /// </summary>
+-public class SqlServerAppFactory : WebApplicationFactory<Program>
++[Collection("App")]
++public class NavSmokeTests : AppTestBase
+ {
+-    private static readonly string Connection = Environment.GetEnvironmentVariable("SC_TEST_CONNECTION")
+-        ?? "Server=.;Database=ScientificClinicsDb_Tests;Trusted_Connection=True;TrustServerCertificate=True;";
+-
+-    public SqlServerAppFactory()
+-    {
+-        if (!Connection.Contains("_Tests", StringComparison.OrdinalIgnoreCase))
+-            throw new InvalidOperationException("Refusing to run: the test database name must contain '_Tests'.");
+-        using var scope = Services.CreateScope();
+-        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+-        db.Database.EnsureDeleted();
+-        db.Database.Migrate();
+-    }
+-
+-    protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
+-    {
+-        builder.UseSetting("ConnectionStrings:ScientificClinicsConnection", Connection);
+-    }
+-}
+-
+-public class NavSmokeTests : IClassFixture<SqlServerAppFactory>
+-{
+-    private readonly SqlServerAppFactory _factory;
+-    private const string Password = "Test@1234";
+-    private static readonly SemaphoreSlim Gate = new(1, 1);   // the first registered account must be the Admin
+-    private static bool _adminCreated;
+-
+-    public NavSmokeTests(SqlServerAppFactory factory) => _factory = factory;
+-
+-    private HttpClient NewClient() => _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = true });
+-
+-    private static async Task<string> Token(HttpClient c, string url)
+-    {
+-        var html = await (await c.GetAsync(url)).Content.ReadAsStringAsync();
+-        var m = Regex.Match(html, @"name=""__RequestVerificationToken""[^>]*value=""([^""]+)""");
+-        Assert.True(m.Success, "no antiforgery token on " + url);
+-        return m.Groups[1].Value;
+-    }
+-
+-    private async Task EnsureAdminExists()
+-    {
+-        await Gate.WaitAsync();
+-        try
+-        {
+-            if (_adminCreated) return;
+-            await Register(NewClient(), "admin@test.local");   // first account => Admin (AccountService.RegisterAsync)
+-            _adminCreated = true;
+-        }
+-        finally { Gate.Release(); }
+-    }
+-
+-    private async Task Register(HttpClient c, string email)
+-    {
+-        var res = await c.PostAsync("/Account/Register", new FormUrlEncodedContent(new Dictionary<string, string>
+-        {
+-            ["Email"] = email, ["Password"] = Password, ["ConfirmPassword"] = Password, ["ArName"] = "اختبار",
+-            ["__RequestVerificationToken"] = await Token(c, "/Account/Register"),
+-        }));
+-        Assert.Equal(HttpStatusCode.Redirect, res.StatusCode);
+-    }
+-
+-    private async Task<HttpClient> LoginAs(string email)
+-    {
+-        var c = NewClient();
+-        var res = await c.PostAsync("/Account/Login", new FormUrlEncodedContent(new Dictionary<string, string>
+-        {
+-            ["Email"] = email, ["Password"] = Password,
+-            ["__RequestVerificationToken"] = await Token(c, "/Account/Login"),
+-        }));
+-        Assert.Equal(HttpStatusCode.Redirect, res.StatusCode);
+-        return c;
+-    }
+-
+-    private async Task<HttpClient> NewUser()
+-    {
+-        await EnsureAdminExists();
+-        var email = $"user{Guid.NewGuid():N}@test.local";
+-        await Register(NewClient(), email);
+-        return await LoginAs(email);
+-    }
++    public NavSmokeTests(SqlServerAppFactory factory) : base(factory) { }
+ 
+     private static async Task<string> Home(HttpClient c) => await (await c.GetAsync("/")).Content.ReadAsStringAsync();
+ 
+diff --git a/ScientificClinics.Web/Controllers/AccountController.cs b/ScientificClinics.Web/Controllers/AccountController.cs
+index 0ddf53b..fd12268 100644
+--- a/ScientificClinics.Web/Controllers/AccountController.cs
++++ b/ScientificClinics.Web/Controllers/AccountController.cs
+@@ -9,6 +9,7 @@ using ScientificClinics.Domain.Entities;
+ using ScientificClinics.Infrastructure;
+ using System.Security.Claims;
+ using static ScientificClinics.Application.Dtos.Account;
++using ScientificClinics.Web.Security;
+ using static ScientificClinics.Web.Helpers.StaticUrls;
+ 
+ namespace ScientificClinics.Web.Controllers
+@@ -28,11 +29,13 @@ namespace ScientificClinics.Web.Controllers
+             _applicationDb = dbContext;
+          }
+         [HttpGet]
++        [AllowAnonymous]
+         public IActionResult Register()
+         {
+             return View();
+         }
+         [HttpPost]
++        [AllowAnonymous]
+         public async Task<IActionResult> Register(Account.registerModel registerModel)
+         {
+             if (!ModelState.IsValid)
+@@ -75,6 +78,7 @@ namespace ScientificClinics.Web.Controllers
+         }
+ 
+         [HttpGet]
++        [AllowAnonymous]
+         public IActionResult Login(string? returnUrl = null)
+         {
+             // The ReturnUrl added by the cookie middleware must reach the form (it used to be dropped),
+@@ -87,6 +91,7 @@ namespace ScientificClinics.Web.Controllers
+         }
+ 
+         [HttpPost]
++        [AllowAnonymous]
+         public async Task<IActionResult> Login(Account.loginModel loginModel)
+         {
+             // Never trust the posted ReturnUrl. ModelState is cleared for it because the hidden input
+@@ -150,7 +155,9 @@ namespace ScientificClinics.Web.Controllers
+             return View();
+         }
+ 
++        // Public on purpose: signing out must work (and do nothing) even when the session has already expired.
+         [HttpPost]
++        [AllowAnonymous]
+         public async Task<IActionResult> Logout()
+         {
+             await _signInManager.SignOutAsync();
+@@ -158,7 +165,8 @@ namespace ScientificClinics.Web.Controllers
+ 
+         }
+ 
+-        //[Authorize]
++        // S3: a profile (e-mail, phone, birthday) is shown to signed-in users only.
++        [Authorize]
+         public IActionResult Profile(string userId)
+         {
+  
+@@ -205,6 +213,12 @@ namespace ScientificClinics.Web.Controllers
+         [Authorize]
+         public IActionResult Edit(string userId)
+         {
++            // S4: only the owner may open the edit form. Checked before the lookup, so another user's id and a
++            // non-existent id look the same (403) and nothing about the account is revealed.
++            if (!User.ToActor().Is(userId))
++            {
++                return Forbid();
++            }
+             ApplicationUser user = _accountService.GetData(userId);
+             if (user == null)
+             {
+@@ -238,12 +252,23 @@ namespace ScientificClinics.Web.Controllers
+         [Authorize]
+         public async Task<IActionResult> Edit(userProfileEdit  userData)
+         {
++            // S4: never trust the Id in the form. It must be the signed-in user's own id.
++            var actor = User.ToActor();
++            if (!actor.Is(userData.Id))
++            {
++                return Forbid();
++            }
++
+             GetViewBagData();
+             if (ModelState.IsValid)
+             {
+-                ApplicationUser user = _accountService.GetById(userData.Id); 
+-                bool Result = _accountService.Update(userData);
+-                if (!Result)
++                var updated = _accountService.UpdateProfile(userData, actor);
++                var denied = this.Denial(updated);
++                if (denied != null)
++                {
++                    return denied;
++                }
++                if (!updated.Succeeded)
+                 {
+                     TempData["Error"] = "عذرا فشل  تحديث بياناتك  حاول مرة اخرى";
+                     return View(userData);
+@@ -252,7 +277,7 @@ namespace ScientificClinics.Web.Controllers
+                 }
+                 if (userData.Password!=null && userData.newPassword!=null)
+                     {
+-                        var result =await _accountService.ChangePassword(userData.Id, userData.Password, userData.newPassword);
++                        var result =await _accountService.ChangePassword(actor, userData.Password, userData.newPassword);
+                         if (!result.Succeeded)
+                         {
+                             TempData["Error"] = "عذرا فشل  تحديث بياناتك  حاول مرة اخرى";
+diff --git a/ScientificClinics.Web/Controllers/AppointmentScheduleController.cs b/ScientificClinics.Web/Controllers/AppointmentScheduleController.cs
+index b444f2c..ad68371 100644
+--- a/ScientificClinics.Web/Controllers/AppointmentScheduleController.cs
++++ b/ScientificClinics.Web/Controllers/AppointmentScheduleController.cs
+@@ -3,6 +3,7 @@ using ScientificClinics.Application.AppointmentScheduleService;
+ using ScientificClinics.Application.Dtos;
+ using ScientificClinics.Domain.Entities;
+ using ScientificClinics.Web.Helpers;
++using ScientificClinics.Web.Security;
+ using static ScientificClinics.Application.Dtos.AppointmentScheduleDto;
+ 
+ namespace ScientificClinics.Web.Controllers
+@@ -20,9 +21,15 @@ namespace ScientificClinics.Web.Controllers
+             {
+                 return NotFound();
+             }
++            // Clinic owner or Admin only (checked in the service).
++            var (access, found) = _AppointmentScheduleService.GetForManagement(ClinicId, User.ToActor());
++            var denied = this.Denial(access);
++            if (denied != null)
++            {
++                return denied;
++            }
+             ViewBag.ClinicId = ClinicId;    
+-            List<AppointmentScheduleForShowDto> schedules = _AppointmentScheduleService
+-                .GetAll(A => A.ClinicId == ClinicId).Select(A => new AppointmentScheduleForShowDto()
++            List<AppointmentScheduleForShowDto> schedules = found.Select(A => new AppointmentScheduleForShowDto()
+             {
+                 Id = A.Id,
+                 From = A.from,
+@@ -34,6 +41,11 @@ namespace ScientificClinics.Web.Controllers
+         [HttpGet]
+         public IActionResult Create(int ClinicId)
+         {
++            var denied = this.Denial(_AppointmentScheduleService.CanManageClinic(ClinicId, User.ToActor()));
++            if (denied != null)
++            {
++                return denied;
++            }
+             ViewBag.ClinicId = ClinicId;
+ 
+ 
+@@ -46,7 +58,12 @@ namespace ScientificClinics.Web.Controllers
+             {
+                 if (ModelState.IsValid)
+                 {
+-                    _AppointmentScheduleService.Create(schedule);
++                    var created = _AppointmentScheduleService.Create(schedule, User.ToActor());
++                    var denied = this.Denial(created);
++                    if (denied != null)
++                    {
++                        return denied;
++                    }
+                     TempData["Success"] = "تم اضافة البيانات بنجاح";
+ 
+                     return RedirectToAction(nameof(Get), new { ClinicId = schedule.ClinicId });
+@@ -63,19 +80,12 @@ namespace ScientificClinics.Web.Controllers
+         [HttpGet]
+         public IActionResult Edit(int id)
+         {
+-           AppointmentSchedule schedule= _AppointmentScheduleService.GetById(id);
+-            if (schedule == null)
++            var (access, appointmentScheduleDto) = _AppointmentScheduleService.GetForEdit(id, User.ToActor());
++            var denied = this.Denial(access);
++            if (denied != null)
+             {
+-                return NotFound();
++                return denied;
+             }
+-            AppointmentScheduleForAddDto appointmentScheduleDto = new AppointmentScheduleForAddDto()
+-            {
+-                Id=schedule.Id,
+-                Day = schedule.day,
+-                From = schedule.from,
+-                To = schedule.to,
+-                ClinicId=schedule.ClinicId
+-            };
+             return View(appointmentScheduleDto);
+         }
+         [HttpPost]
+@@ -83,7 +93,12 @@ namespace ScientificClinics.Web.Controllers
+         {
+             if (ModelState.IsValid)
+             {
+-                _AppointmentScheduleService.Update(schedule);
++                var updated = _AppointmentScheduleService.Update(schedule, User.ToActor());
++                var denied = this.Denial(updated);
++                if (denied != null)
++                {
++                    return denied;
++                }
+                 TempData["Success"] = "تم تحديث البيانات بنجاح";
+ 
+                 return RedirectToAction(nameof(Get), new { ClinicId = schedule.ClinicId });
+@@ -96,16 +111,15 @@ namespace ScientificClinics.Web.Controllers
+         [HttpPost]
+         public IActionResult Delete(int id)
+         {
+-           AppointmentSchedule  appointmentSchedule = _AppointmentScheduleService.GetById(id);
+-            if (appointmentSchedule == null)
++            var (outcome, clinicId) = _AppointmentScheduleService.Delete(id, User.ToActor());
++            var denied = this.Denial(outcome);
++            if (denied != null)
+             {
+-                return NotFound();
++                return denied;
+             }
+-
+-             _AppointmentScheduleService.Delete(id);
+             TempData["Success"] = "تم حذف البيانات بنجاح";
+ 
+-            return RedirectToAction(nameof(Get), new { ClinicId = appointmentSchedule.ClinicId });
++            return RedirectToAction(nameof(Get), new { ClinicId = clinicId });
+ 
+         }
+     }
+diff --git a/ScientificClinics.Web/Controllers/ClinicCategoryController.cs b/ScientificClinics.Web/Controllers/ClinicCategoryController.cs
+index 56e6e47..76e67b5 100644
+--- a/ScientificClinics.Web/Controllers/ClinicCategoryController.cs
++++ b/ScientificClinics.Web/Controllers/ClinicCategoryController.cs
+@@ -1,4 +1,5 @@
+-﻿using Microsoft.AspNetCore.Mvc;
++﻿using Microsoft.AspNetCore.Authorization;
++using Microsoft.AspNetCore.Mvc;
+ using Microsoft.EntityFrameworkCore;
+ using ScientificClinics.Application.ClinicCategoryServices;
+ using ScientificClinics.Application.Dtos;
+@@ -9,6 +10,8 @@ using static ScientificClinics.Application.Dtos.ClinicCategoryDto;
+ 
+ namespace ScientificClinics.Web.Controllers
+ {
++    // Admin-only management: no page of these controllers is linked from a public page (Home links to Clinic/ClinicsByCategory).
++    [Authorize(Roles = "Admin")]
+     public class ClinicCategoryController : Controller
+     {
+         private readonly ApplicationDbContext _context;
+diff --git a/ScientificClinics.Web/Controllers/ClinicController.cs b/ScientificClinics.Web/Controllers/ClinicController.cs
+index 2e7ab5a..d83609f 100644
+--- a/ScientificClinics.Web/Controllers/ClinicController.cs
++++ b/ScientificClinics.Web/Controllers/ClinicController.cs
+@@ -8,6 +8,7 @@ using ScientificClinics.Application.ClinicSubCategoryService;
+ using ScientificClinics.Application.Dtos;
+ using ScientificClinics.Domain.Entities;
+ using ScientificClinics.Infrastructure;
++using ScientificClinics.Web.Security;
+ using System.Linq;
+ using System.Security.Claims;
+ using static ScientificClinics.Application.Dtos.ClinicCategoryDto;
+@@ -91,6 +92,7 @@ namespace ScientificClinics.Web.Controllers
+             return View(paginatedList);
+         }
+         
++        [AllowAnonymous]
+         public IActionResult ClinicsByCategory(int categoryId, int SubCatgoryId = 0, int pageIndex = 1, int pageSize = 5)
+         {
+             // إعداد الـ ViewBag
+@@ -147,9 +149,13 @@ namespace ScientificClinics.Web.Controllers
+         {
+             if (ModelState.IsValid)  
+             {
+-                string userId = @User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+-                clinic.userId = userId;
+-                 _clinicService.Create(clinic);
++                // The owner is the signed-in user (the service takes it from the actor, not from the form).
++                var created = _clinicService.Create(clinic, User.ToActor());
++                var denied = this.Denial(created);
++                if (denied != null)
++                {
++                    return denied;
++                }
+                 TempData["Success"] = "تم اضافة البيانات بنجاح";
+ 
+                 return RedirectToAction("Get");
+@@ -157,6 +163,7 @@ namespace ScientificClinics.Web.Controllers
+             return View(clinic);
+         }
+         // GET: ClinicCategories/Details/5
++        [AllowAnonymous]
+         public IActionResult  Details(int id)
+         {
+             ClinicDtoForShow data =  _clinicService.GetByIdForDetails(id);
+@@ -175,10 +182,12 @@ namespace ScientificClinics.Web.Controllers
+             {
+                 return NotFound();
+             }
+-            ClinicDtoForUpdate data =   _clinicService.GetByIdForEdit(id);
+-            if (data == null)
++            // Owner of the clinic or Admin; anyone else gets 403 (checked in the service).
++            var (access, data) = _clinicService.GetByIdForEdit(id, User.ToActor());
++            var denied = this.Denial(access);
++            if (denied != null)
+             {
+-                return NotFound();
++                return denied;
+             }
+             IEnumerable<ClinicCategoryDtoForSelect> clinicCategory =   _clinicCategoryService.GetAllForSelect();
+             IEnumerable<ClinicSubCategoryDtoForSelect>ClinicSubCatgory =  _clinicSubCategoryService.GetAllForSelectByCatId(data.ClinicCategoryId);
+@@ -192,11 +201,14 @@ namespace ScientificClinics.Web.Controllers
+         // For more details, see http://go.microsoft.com/fwlink/?LinkId=317598.
+         [HttpPost]
+         [ValidateAntiForgeryToken]
++        [Authorize]
+         public IActionResult Edit(ClinicDtoForUpdate clinicDtoForUpdate)
+         {
+-            if (_clinicService.GetById(clinicDtoForUpdate.Id) == null)
++            // Owner of the clinic or Admin, checked before anything is shown or saved (and again inside Update).
++            var denied = this.Denial(_clinicService.CanManage(clinicDtoForUpdate.Id, User.ToActor()));
++            if (denied != null)
+             {
+-                return NotFound();
++                return denied;
+             }
+ 
+             IEnumerable<ClinicCategoryDtoForSelect> clinicCategory =   _clinicCategoryService.GetAllForSelect();
+@@ -215,7 +227,12 @@ namespace ScientificClinics.Web.Controllers
+                 {
+ 
+                      
+-                      _clinicService.Update(clinicDtoForUpdate);
++                    var updated = _clinicService.Update(clinicDtoForUpdate, User.ToActor());
++                    var refused = this.Denial(updated);
++                    if (refused != null)
++                    {
++                        return refused;
++                    }
+ 
+                     TempData["Success"] = "تم تحديث البيانات بنجاح";
+ 
+@@ -233,14 +250,16 @@ namespace ScientificClinics.Web.Controllers
+ 
+         // POST: Clinic/Delete (state change: POST only; the antiforgery token is validated globally)
+         [HttpPost]
++        [Authorize]
+         public IActionResult Delete(int id)
+         {
+-            if (_clinicService.GetById(id) == null)
++            // Owner of the clinic or Admin (checked in the service).
++            var deleted = _clinicService.Delete(id, User.ToActor());
++            var denied = this.Denial(deleted);
++            if (denied != null)
+             {
+-                return NotFound();
++                return denied;
+             }
+-
+-             _clinicService.Delete(id);
+             TempData["Success"] = "تم حذف البيانات بنجاح";
+ 
+             return RedirectToAction("Get");
+@@ -258,14 +277,18 @@ namespace ScientificClinics.Web.Controllers
+         [Authorize(Roles ="Admin")]
+         public IActionResult Verified(int id)
+         {
+-          bool result =   _clinicService.Verified(id);
+-            if (result)
++            var verified = _clinicService.Verified(id, User.ToActor());
++            var denied = this.Denial(verified);
++            if (denied != null)
++            {
++                return denied;
++            }
++            if (verified.Succeeded)
+             {
+                 TempData["Success"] = "تم تحديث البيانات بنجاح";
+             }
+             else
+             {
+-                // Verified() returns false when the clinic does not exist (it used to report success anyway).
+                 TempData["Error"] = "عذرا فشل  تحديث البيانات  حاول مرة اخرى";
+             }
+ 
+diff --git a/ScientificClinics.Web/Controllers/ClinicReservationController.cs b/ScientificClinics.Web/Controllers/ClinicReservationController.cs
+index 6c70c36..888c62f 100644
+--- a/ScientificClinics.Web/Controllers/ClinicReservationController.cs
++++ b/ScientificClinics.Web/Controllers/ClinicReservationController.cs
+@@ -11,6 +11,7 @@ using ScientificClinics.Application._ِAccountService;
+ using ScientificClinics.Application.AppointmentScheduleService;
+ using ScientificClinics.Web.Models;
+ using ScientificClinics.Infrastructure;
++using ScientificClinics.Web.Security;
+ 
+ 
+ namespace ScientificClinics.Web.Controllers
+@@ -37,7 +38,7 @@ namespace ScientificClinics.Web.Controllers
+         public IActionResult Index(int pageIndex = 1, int pageSize = 5)
+         {
+ 
+-                var query1 = _clinicReservationService.GetAll().AsEnumerable();
++                var query1 = _clinicReservationService.GetAll(User.ToActor()).AsEnumerable();
+ 
+                 var totalCount1 = query1.Count();
+                 var items1 = query1.Skip((pageIndex - 1) * pageSize)
+@@ -64,7 +65,7 @@ namespace ScientificClinics.Web.Controllers
+ 
+             string userId = @User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+ 
+-            var query = _clinicReservationService.Get(userId, null);
++            var query = _clinicReservationService.GetPatientBookings(User.ToActor());
+ 
+             var totalCount = query.Count();
+             var items = query.Skip((pageIndex - 1) * pageSize)
+@@ -85,7 +86,7 @@ namespace ScientificClinics.Web.Controllers
+ 
+             string userId = @User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+ 
+-            var query = _clinicReservationService.Get(null, userId);
++            var query = _clinicReservationService.GetProviderBookings(User.ToActor());
+ 
+             var totalCount = query.Count();
+             var items = query.Skip((pageIndex - 1) * pageSize)
+@@ -133,13 +134,16 @@ namespace ScientificClinics.Web.Controllers
+             return View(model);
+         }
+ 
++        // Both parties' phone/e-mail and both complaints: Admin only (the only links to it are on the admin list and in the complaint e-mail).
+         [HttpGet]
++        [Authorize(Roles = "Admin")]
+         public IActionResult Details(int id)
+         {
+-            ClinicReserviationDtoForShow reserviationDtoForShow= _clinicReservationService.GetDetails(id);
+-            if (reserviationDtoForShow == null)
++            var (access, reserviationDtoForShow) = _clinicReservationService.GetDetails(id, User.ToActor());
++            var denied = this.Denial(access);
++            if (denied != null)
+             {
+-                return NotFound();
++                return denied;
+             }
+             return View("Details", reserviationDtoForShow);
+         }
+@@ -169,7 +173,7 @@ namespace ScientificClinics.Web.Controllers
+                         dto.PatientUserId = userId;
+ 
+                     
+-                  var result1= await _clinicReservationService.Create(dto);
++                  var result1= await _clinicReservationService.Create(dto, User.ToActor());
+                     if (!result1)
+                     {
+                         TempData["Error"] = "عذرا لم يتم اضافة البيانات";
+@@ -202,14 +206,19 @@ namespace ScientificClinics.Web.Controllers
+ 
+         }
+ 
++        // Unused by the UI; marks a booking completed WITHOUT moving money. Admin only until Phase 3 replaces it.
+         [HttpPost]
++        [Authorize(Roles = "Admin")]
+         public IActionResult Leave(int id ,int TakenTime)
+         {
+-            _clinicReservationService.LeaveMeeting(id, TakenTime);
+-            return RedirectToAction(nameof(MyBookings), new { pageIndex=1 });
++            var outcome = _clinicReservationService.LeaveMeeting(id, TakenTime, User.ToActor());
++            var denied = this.Denial(outcome);
++            if (denied != null)
++            {
++                return denied;
++            }
++            return RedirectToAction(nameof(Index));
+         }
+- 
+-       
+ 
+ 
+         [HttpPost]
+@@ -218,40 +227,18 @@ namespace ScientificClinics.Web.Controllers
+         {
+             if (ModelState.IsValid)
+             {
+-                try
++                var outcome = await _clinicReservationService.CreateMeeting(createMeeting.Id, createMeeting.Link, User.ToActor());
++                var denied = this.Denial(outcome);
++                if (denied != null)
+                 {
+-                    ClinicReservation clinicReservationdb = _clinicReservationService.GetById(createMeeting.Id);
+-                    if (clinicReservationdb == null)
+-                    {
+-                        return NotFound();
+-
+-                    }
+-
+-                    var result = await _clinicReservationService.CreateMeeting(createMeeting.Id, createMeeting.Link);
+-                    if (!result)
+-                    {
+-                        TempData["Error"] = "عذرا لم يتم اضافة البيانات";
+-                        return RedirectToAction(nameof(BookingsOnMyClinics));
+-
+-                    }
+-                    TempData["Success"] = "تم اضافة البيانات بنجاح";
+-
+-                    return RedirectToAction(nameof(BookingsOnMyClinics));
+-                }
+-                catch (Exception ex)
+-                {
+-                    TempData["Error"] = "عذرا لم يتم اضافة البيانات";
+-                    return RedirectToAction(nameof(BookingsOnMyClinics));
+-
++                    return denied;
+                 }
++                TempData[outcome.Succeeded ? "Success" : "Error"] = outcome.Succeeded ? "تم اضافة البيانات بنجاح" : "عذرا لم يتم اضافة البيانات";
++                return RedirectToAction(nameof(BookingsOnMyClinics));
+             }
+             TempData["Error"] = "يجب أن يكون الرابط عنوانًا صالحًا لاجتماع Zoom أو Agora أو Google Meet.";
+ 
+             return RedirectToAction(nameof(BookingsOnMyClinics));
+-            
+-
+-
+-           
+         }
+ 
+ 
+@@ -260,8 +247,13 @@ namespace ScientificClinics.Web.Controllers
+         {
+             if (ModelState.IsValid)
+             {
+-                var result = await _clinicReservationService.AddComplaintByProvider(ComplaintDto.id, ComplaintDto.complaint);
+-                if (!result)
++                var outcome = await _clinicReservationService.AddComplaintByProvider(ComplaintDto.id, ComplaintDto.complaint, User.ToActor());
++                var denied = this.Denial(outcome);
++                if (denied != null)
++                {
++                    return denied;
++                }
++                if (!outcome.Succeeded)
+                 {
+                     TempData["Error"] = "فشل ارسال المشكلة حاول فى وقت لاحق";
+ 
+@@ -285,8 +277,13 @@ namespace ScientificClinics.Web.Controllers
+         {
+             if (ModelState.IsValid)
+             {
+-                var result = await _clinicReservationService.AddComplaintByClient(ComplaintDto.id, ComplaintDto.complaint);
+-                if (!result)
++                var outcome = await _clinicReservationService.AddComplaintByClient(ComplaintDto.id, ComplaintDto.complaint, User.ToActor());
++                var denied = this.Denial(outcome);
++                if (denied != null)
++                {
++                    return denied;
++                }
++                if (!outcome.Succeeded)
+                 {
+                     TempData["Error"] = "فشل ارسال المشكلة حاول فى وقت لاحق";
+ 
+@@ -303,20 +300,21 @@ namespace ScientificClinics.Web.Controllers
+ 
+ 
+         }
++
++        // Admin cancels a booking from the admin list.
+         [HttpPost]
++        [Authorize(Roles = "Admin")]
+         public async Task<IActionResult> Cancel2(int Id)
+         {
+-            var Reservation = _clinicReservationService.GetById(Id);
+-            if (Reservation == null)
++            var result = await _clinicReservationService.Cancel(Id, User.ToActor());
++            var denied = this.Denial(result);
++            if (denied != null)
+             {
+-                return NotFound();
+-
++                return denied;
+             }
+-
+-            var result = await _clinicReservationService.Cancel(Id);
+-            if (!result.Successed)
++            if (!result.Succeeded)
+             {
+-                TempData["Error"] = result.Errors.FirstOrDefault();
++                TempData["Error"] = result.Message;
+ 
+                 return RedirectToAction(nameof(Index));
+ 
+@@ -330,35 +328,25 @@ namespace ScientificClinics.Web.Controllers
+ 
+         }
+ 
++        // Patient or provider of THIS booking cancels it (the service checks who they are and the 48 h rule).
+         [HttpPost]
++        [Authorize]
+         public async Task<IActionResult> Cancel1(int Id, string? returnTo)
+         {
+-            var Reservation = _clinicReservationService.GetById(Id);
+-            if (Reservation == null)
++            var result = await _clinicReservationService.Cancel(Id, User.ToActor());
++            var denied = this.Denial(result);
++            if (denied != null)
+             {
+-                return NotFound();
+-
++                return denied;
+             }
+-            
+-                TimeSpan difference = DateTime.Now - Reservation.BookingDate;
+-
+-                // التحقق مما إذا كان الفرق يتجاوز 48 ساعة
+-                if (difference.TotalHours > 48)
+-                {
+-                    TempData["Error"] = "الحجز تجاوز 48 ساعة";
+-                    return RedirectToBookingsPage(returnTo);
+-
+-                }
+-                
+-               var result = await _clinicReservationService.Cancel(Id);
+-                if (!result.Successed)
+-                {
+-                    TempData["Error"] = result.Errors.FirstOrDefault();
++            if (!result.Succeeded)
++            {
++                TempData["Error"] = result.Message;
+ 
+-                    return RedirectToBookingsPage(returnTo);
++                return RedirectToBookingsPage(returnTo);
+ 
+ 
+-                }
++            }
+ 
+ 
+             TempData["Success"] = "تم الغاء الحجز  بنجاح";
+@@ -367,10 +355,16 @@ namespace ScientificClinics.Web.Controllers
+ 
+         }
+         [HttpPost]
++        [Authorize]
+         public async Task<IActionResult> Approved(int Id,bool approved)
+         {
+-            var result = await _clinicReservationService.Approved(Id,approved);
+-            if (!result)
++            var result = await _clinicReservationService.Approved(Id, approved, User.ToActor());
++            var denied = this.Denial(result);
++            if (denied != null)
++            {
++                return denied;
++            }
++            if (!result.Succeeded)
+             {
+                 TempData["Error"] = "عذرا فشل تغيير حالة الطلب حاول مرة اخرى";
+ 
+@@ -388,147 +382,90 @@ namespace ScientificClinics.Web.Controllers
+ 
+ 
+ 
++        // The provider closes a booking on their clinic (the service checks they own it).
+         [HttpPost]
++        [Authorize]
+         public async Task<IActionResult> Finish(int Id) //finish by researcher
+         {
+-            if (ModelState.IsValid)
++            var outcome = await _clinicReservationService.FinishService(Id, User.ToActor());
++            var denied = this.Denial(outcome);
++            if (denied != null)
+             {
+-                try
+-                {
+-                   var reservation= _clinicReservationService.GetById(Id);
+-                    if (reservation.ClinicReservationStatus.ToString() == "Confirmed")
+-                    {
+-                        TempData["Success"] = "تم اغلاق الحجز من قبل";
+-
+-                        return RedirectToAction(nameof(BookingsOnMyClinics));
+-
+-
+-                    }
+-                  bool result = await  _clinicReservationService.FinishService(Id);
+-                    if (result == true)
+-                    {
+-                        TempData["Success"] = "تم اغلاق الحجز بنجاح";
+-                        return RedirectToAction(nameof(BookingsOnMyClinics));
+-                    }
+-                    TempData["Error"] = "عذرا فشل  اغلاق الحجز حاول مرة اخرى";
+-
+-                    return RedirectToAction(nameof(BookingsOnMyClinics));
+-
+-                }
+-                catch (Exception ex)
+-                {
+-                    TempData["Error"] = "عذرا فشل  اغلاق الحجز حاول مرة اخرى";
+-
+-                    return RedirectToAction(nameof(BookingsOnMyClinics));
+-
+-                }
+-
++                return denied;
++            }
++            if (outcome.Succeeded)
++            {
++                TempData["Success"] = outcome.Message ?? "تم اغلاق الحجز بنجاح";
++            }
++            else
++            {
++                TempData["Error"] = outcome.Message ?? "عذرا فشل  اغلاق الحجز حاول مرة اخرى";
+             }
+-            
+-
+             return RedirectToAction(nameof(BookingsOnMyClinics));
+         }
+         [HttpPost]
+         [Authorize(Roles ="Admin")]
+         public async  Task<IActionResult> Finish1(int Id)
+         {
+-            if (ModelState.IsValid)
++            var outcome = await _clinicReservationService.FinishService(Id, User.ToActor());
++            var denied = this.Denial(outcome);
++            if (denied != null)
+             {
+-                try
+-                {
+-                    var reservation = _clinicReservationService.GetById(Id);
+-                    if (reservation.ClinicReservationStatus.ToString() == "Confirmed")
+-                    {
+-                        TempData["Success"] = "تم اغلاق الحجز من قبل";
+-
+-                        return RedirectToAction("Index");
+-
+-
+-                    }
+-                 bool result =  await _clinicReservationService.FinishService(Id);
+-
+-                    if (result)
+-                    {
+-                        TempData["Success"] = "تم اغلاق الحجز بنجاح";
+-                        return RedirectToAction("Index");
+-                    }
+-                    TempData["Error"] = "عذرا فشل  اغلاق الحجز حاول مرة اخرى";
+-
+-                    return RedirectToAction("Index");
+-
+-                }
+-                catch (Exception ex)
+-                {
+-                    TempData["Error"] = "عذرا فشل  اغلاق الحجز حاول مرة اخرى";
+-
+-                    return RedirectToAction("Index");
+-
+-                }
+-
++                return denied;
++            }
++            if (outcome.Succeeded)
++            {
++                TempData["Success"] = outcome.Message ?? "تم اغلاق الحجز بنجاح";
++            }
++            else
++            {
++                TempData["Error"] = outcome.Message ?? "عذرا فشل  اغلاق الحجز حاول مرة اخرى";
+             }
+-
+-
+             return RedirectToAction("Index");
+         }
+         [HttpPost]
+         [Authorize(Roles ="Admin")]
+         public async Task<IActionResult> Finish2(int Id)//retrive the Balance
+         {
+-            if (ModelState.IsValid)
++            var outcome = await _clinicReservationService.FinishService2(Id, User.ToActor());
++            var denied = this.Denial(outcome);
++            if (denied != null)
+             {
+-                try
+-                {
+-                    var reservation = _clinicReservationService.GetById(Id);
+-                   
+-                 bool result =  await  _clinicReservationService.FinishService2(Id);
+-
+-                    if (result)
+-                    {
+-                        TempData["Success"] = "تم اغلاق الحجز بنجاح";
+-                        return RedirectToAction("Index");
+-                    }
+-                    TempData["Error"] = "عذرا فشل  اغلاق الحجز حاول مرة اخرى";
+-
+-                    return RedirectToAction("Index");
+-
+-                }
+-                catch (Exception ex)
+-                {
+-                    TempData["Error"] = "عذرا فشل  اغلاق الحجز حاول مرة اخرى";
+-
+-                    return RedirectToAction("Index");
+-
+-                }
+-
++                return denied;
+             }
+-
+-
+-            return RedirectToAction(nameof(Index));
++            if (outcome.Succeeded)
++            {
++                TempData["Success"] = outcome.Message ?? "تم اغلاق الحجز بنجاح";
++            }
++            else
++            {
++                TempData["Error"] = outcome.Message ?? "عذرا فشل  اغلاق الحجز حاول مرة اخرى";
++            }
++            return RedirectToAction("Index");
+         }
+ 
++        // Only the patient of the booking may rate it (the service checks).
+         [HttpPost]
++        [Authorize]
+         public IActionResult Rating (int Id ,int Rating ,string Note)
+         {
+-            try
++            if (Id != 0 && Rating != 0)
+             {
+-                if (Id != 0 && Rating != 0)
++                var outcome = _clinicReservationService.PatientReview(Id, Rating, Note, User.ToActor());
++                var denied = this.Denial(outcome);
++                if (denied != null)
++                {
++                    return denied;
++                }
++                if (outcome.Succeeded)
+                 {
+-                    _clinicReservationService.PatientReview(Id, Rating, Note);
+                     TempData["Success"] = "تم تقييم الخدمة بنجاح";
+                     return RedirectToAction(nameof(MyBookings));
+-
+                 }
+-                TempData["Error"] = "عذرا فشل  تقييم الخدمة";
+-
+-                return RedirectToAction(nameof(MyBookings));
+-
+             }
+-            catch (Exception ex)
+-            {
+-                TempData["Error"] = "عذرا فشل  تقييم الخدمة";
++            TempData["Error"] = "عذرا فشل  تقييم الخدمة";
+ 
+-                return RedirectToAction(nameof(MyBookings));
+-            }
++            return RedirectToAction(nameof(MyBookings));
+         }
+ 
+ 
+@@ -541,3 +478,4 @@ namespace ScientificClinics.Web.Controllers
+ 
+ }
+ 
++
+diff --git a/ScientificClinics.Web/Controllers/ClinicSubCategoryController.cs b/ScientificClinics.Web/Controllers/ClinicSubCategoryController.cs
+index 4d7b77a..5b25029 100644
+--- a/ScientificClinics.Web/Controllers/ClinicSubCategoryController.cs
++++ b/ScientificClinics.Web/Controllers/ClinicSubCategoryController.cs
+@@ -1,4 +1,5 @@
+-﻿using Microsoft.AspNetCore.Mvc;
++﻿using Microsoft.AspNetCore.Authorization;
++using Microsoft.AspNetCore.Mvc;
+ using Microsoft.EntityFrameworkCore;
+ using ScientificClinics.Application.Dtos;
+ using ScientificClinics.Application.ClinicSubCategoryService;
+@@ -15,6 +16,8 @@ using ScientificClinics.Application.FileServices;
+ 
+ namespace ScientificClinics.Web.Controllers
+ {
++    // Admin-only management: no page of these controllers is linked from a public page (Home links to Clinic/ClinicsByCategory).
++    [Authorize(Roles = "Admin")]
+     public class ClinicSubCategoryController : Controller
+     {
+         private IClinicSubCategoryService _ClinicSubCategoryService;
+diff --git a/ScientificClinics.Web/Controllers/HomeController.cs b/ScientificClinics.Web/Controllers/HomeController.cs
+index 99e6dd9..b0e19cc 100644
+--- a/ScientificClinics.Web/Controllers/HomeController.cs
++++ b/ScientificClinics.Web/Controllers/HomeController.cs
+@@ -1,3 +1,4 @@
++using Microsoft.AspNetCore.Authorization;
+ using Microsoft.AspNetCore.Mvc;
+ using ScientificClinics.Application.ClinicCategoryServices;
+ using ScientificClinics.Web.Models;
+@@ -17,17 +18,22 @@ namespace ScientificClinics.Web.Controllers
+             _clinicCategoryService = clinicCategoryService;
+         }
+ 
++        [AllowAnonymous]
+         public IActionResult Index()
+        {
+             IEnumerable<ClinicCategoryDtoForShow> data =  _clinicCategoryService.GetAll();
+             return View(data);
+         }
+ 
++        [AllowAnonymous]
+         public IActionResult Privacy()
+         {
+             return View();
+         }
+ 
++        // Must be public: the exception handler re-runs the pipeline on /Home/Error, and with the default-deny
++        // fallback policy an anonymous visitor would otherwise be redirected to the login page instead of seeing the error.
++        [AllowAnonymous]
+         [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
+         public IActionResult Error()
+         {
+diff --git a/ScientificClinics.Web/Controllers/MeetingController.cs b/ScientificClinics.Web/Controllers/MeetingController.cs
+index 9fed297..fabeb8b 100644
+--- a/ScientificClinics.Web/Controllers/MeetingController.cs
++++ b/ScientificClinics.Web/Controllers/MeetingController.cs
+@@ -6,6 +6,7 @@ using ScientificClinics.Domain.Entities;
+ using ScientificClinics.Infrastructure;
+ using ScientificClinics.Web.AgoraIO.TokenBuilders;
+ using ScientificClinics.Web.Models;
++using ScientificClinics.Web.Security;
+ using System.Security.Claims;
+ 
+ namespace ScientificClinics.Web.Controllers
+@@ -50,17 +51,16 @@ namespace ScientificClinics.Web.Controllers
+                 return StatusCode(StatusCodes.Status503ServiceUnavailable, "Video calls are not configured.");
+             }
+ 
+-            ClinicReservation clinicReservationdb = _clinicReservationService.GetById(Id);
+-            if (clinicReservationdb == null)
++            string ChanneName = GenerateUniqueChannelName();
++            //edit channel Name to ClinicReservation (provider of this reservation only; checked in the service)
++            var outcome = await _clinicReservationService.CreateMeeting(Id, ChanneName, User.ToActor());
++            var denied = this.Denial(outcome);
++            if (denied != null)
+             {
+-                return NotFound();
+-
++                return denied;
+             }
+-             
+-            string ChanneName = GenerateUniqueChannelName();
+-            //edit channel Name to ClinicReservation
+-            var result =await _clinicReservationService.CreateMeeting(clinicReservationdb.Id,ChanneName);
+-            if (result)
++            ClinicReservation clinicReservationdb = _clinicReservationService.GetById(Id);
++            if (outcome.Succeeded && clinicReservationdb != null)
+             {
+                 Random generator = new Random();
+                 // الاحتفاظ بالأرقام فقط
+@@ -94,13 +94,14 @@ namespace ScientificClinics.Web.Controllers
+                 return StatusCode(StatusCodes.Status503ServiceUnavailable, "Video calls are not configured.");
+             }
+ 
+-            ClinicReservation clinicReservationdb = _clinicReservationService.GetById(Id);
+-            if (clinicReservationdb == null)
++            // Only the patient or the provider of this reservation may join its room.
++            var (access, clinicReservationdb) = _clinicReservationService.GetForParticipant(Id, User.ToActor());
++            var denied = this.Denial(access);
++            if (denied != null)
+             {
+-                return NotFound();
+-
++                return denied;
+             }
+-            if (clinicReservationdb.ChannelName != channel || channel==null)
++            if (clinicReservationdb!.ChannelName != channel || channel==null)
+             {
+                 return NotFound("Meeting Not Available ");
+             }
+diff --git a/ScientificClinics.Web/Controllers/UserController.cs b/ScientificClinics.Web/Controllers/UserController.cs
+index 6808672..d2902bc 100644
+--- a/ScientificClinics.Web/Controllers/UserController.cs
++++ b/ScientificClinics.Web/Controllers/UserController.cs
+@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Identity;
+ using ScientificClinics.Domain.Entities;
+ using System.Data;
+ using System.Security.Claims;
++using ScientificClinics.Web.Security;
+ 
+ namespace ScientificClinics.Web.Controllers
+ {
+@@ -202,19 +203,24 @@ namespace ScientificClinics.Web.Controllers
+         }
+ 
+         [HttpPost]
+-        public IActionResult Delete(string userId)
++        public async Task<IActionResult> Delete(string userId)
+         {
+             try
+             {
+-               bool result = _accountService.Delete(userId);
++                var outcome = await _accountService.DeleteAsync(userId, User.ToActor());
++                var denied = this.Denial(outcome);
++                if (denied != null)
++                {
++                    return denied;
++                }
+ 
+-                if (result)
++                if (outcome.Succeeded)
+                 {
+                     TempData["Success"] = "تم حذف الحساب بنجاح";
+                     return RedirectToAction("Index");
+ 
+                 }
+-                TempData["Error"] = "فشل فى حذف هذا الحساب";
++                TempData["Error"] = outcome.Message ?? "فشل فى حذف هذا الحساب";
+                 return RedirectToAction("Index");
+ 
+             }
+diff --git a/ScientificClinics.Web/Program.cs b/ScientificClinics.Web/Program.cs
+index f324ce5..1dbeca7 100644
+--- a/ScientificClinics.Web/Program.cs
++++ b/ScientificClinics.Web/Program.cs
+@@ -1,4 +1,5 @@
+ using Microsoft.AspNetCore.Authentication.JwtBearer;
++using Microsoft.AspNetCore.Authorization;
+ using Microsoft.AspNetCore.Identity;
+ using Microsoft.AspNetCore.Mvc;
+ using Microsoft.EntityFrameworkCore;
+@@ -10,6 +11,7 @@ using ScientificClinics.Web.DependenyInjection;
+ using ScientificClinics.Domain.Entities;
+ using ScientificClinics.Application.EmailService;
+ using ScientificClinics.Application.Options;
++using ScientificClinics.Web.Security;
+ 
+ var builder = WebApplication.CreateBuilder(args);
+ 
+@@ -40,18 +42,25 @@ builder.Services.ConfigureApplicationCookie(options =>
+     options.LoginPath = "/Account/Login";
+     options.AccessDeniedPath = "/Account/AccessDenied";
+     options.ReturnUrlParameter = "ReturnUrl";
+-});
+ 
+-builder.Services.AddCors(options =>
+-{
+-    options.AddPolicy("AllowAllOrigins",
+-        builder =>
++    // A soft-deleted user must not stay signed in. Identity's security-stamp check (kept) only runs every
++    // 30 minutes, so after it we also check on every request that the account still exists and is not deleted.
++    var securityStampValidation = options.Events.OnValidatePrincipal;
++    options.Events.OnValidatePrincipal = async context =>
++    {
++        await securityStampValidation(context);
++        if (context.Principal == null)
+         {
+-            builder.AllowAnyOrigin()
+-                   .AllowAnyMethod()
+-                   .AllowAnyHeader();
+-        });
++            return; // already rejected by the security-stamp check
++        }
++        await ActiveUserValidator.ValidateAsync(context);
++    };
+ });
++
++// CORS was AllowAnyOrigin/AnyMethod/AnyHeader (S6). This site is a server-rendered MVC app: its own pages call
++// its own endpoints (same origin), so no CORS policy is needed and none is registered. Browsers therefore block
++// cross-origin reads of every response. Add a named policy with explicit origins here only if a real cross-origin
++// client ever appears.
+ // Register infrastructure dependencies
+ builder.Services.AddInfrastructureDependencies();
+ // Register services for api dependencies
+@@ -88,7 +97,14 @@ var jwtSettings = builder.Configuration.GetSection("JwtSettings");
+ //    };
+ //});
+ 
+-builder.Services.AddAuthorization();
++// Default-deny: an endpoint with no [Authorize] and no [AllowAnonymous] requires a signed-in user.
++// Public pages must opt out explicitly with [AllowAnonymous] (the test AnonymousAllowList pins the exact list).
++builder.Services.AddAuthorization(options =>
++{
++    options.FallbackPolicy = new AuthorizationPolicyBuilder()
++        .RequireAuthenticatedUser()
++        .Build();
++});
+ 
+ var app = builder.Build();
+ 
+@@ -105,7 +121,6 @@ app.UseStaticFiles();
+ 
+ app.UseRouting();
+ 
+-app.UseCors("AllowAllOrigins");
+ app.UseAuthentication();
+ 
+ app.UseAuthorization();
+diff --git a/ScientificClinics.Web/Security/ActiveUserValidator.cs b/ScientificClinics.Web/Security/ActiveUserValidator.cs
+new file mode 100644
+index 0000000..6ac3420
+--- /dev/null
++++ b/ScientificClinics.Web/Security/ActiveUserValidator.cs
+@@ -0,0 +1,37 @@
++using System.Security.Claims;
++using Microsoft.AspNetCore.Authentication;
++using Microsoft.AspNetCore.Authentication.Cookies;
++using Microsoft.AspNetCore.Identity;
++using Microsoft.EntityFrameworkCore;
++using ScientificClinics.Infrastructure;
++
++namespace ScientificClinics.Web.Security
++{
++    /// <summary>
++    /// A soft-deleted user (ApplicationUser.IsDeleted) must not stay signed in.
++    /// Identity's own security-stamp check only runs every 30 minutes, so this runs on EVERY request
++    /// (one primary-key lookup). When the account is gone or deleted the cookie is rejected and cleared and the
++    /// request continues as anonymous, i.e. the fallback policy sends the browser to the login page.
++    /// Hooked up in Program.cs (ConfigureApplicationCookie), after Identity's own validation.
++    /// </summary>
++    public static class ActiveUserValidator
++    {
++        public static async Task ValidateAsync(CookieValidatePrincipalContext context)
++        {
++            var userId = context.Principal?.FindFirst(ClaimTypes.NameIdentifier)?.Value;
++
++            bool active = false;
++            if (!string.IsNullOrEmpty(userId))
++            {
++                var db = context.HttpContext.RequestServices.GetRequiredService<ApplicationDbContext>();
++                active = await db.Users.AsNoTracking().AnyAsync(u => u.Id == userId && !u.IsDeleted);
++            }
++
++            if (!active)
++            {
++                context.RejectPrincipal();
++                await context.HttpContext.SignOutAsync(IdentityConstants.ApplicationScheme);
++            }
++        }
++    }
++}
+diff --git a/ScientificClinics.Web/Security/ClaimsPrincipalExtensions.cs b/ScientificClinics.Web/Security/ClaimsPrincipalExtensions.cs
+new file mode 100644
+index 0000000..8d5707b
+--- /dev/null
++++ b/ScientificClinics.Web/Security/ClaimsPrincipalExtensions.cs
+@@ -0,0 +1,15 @@
++using System.Security.Claims;
++using ScientificClinics.Application.Security;
++
++namespace ScientificClinics.Web.Security
++{
++    public static class ClaimsPrincipalExtensions
++    {
++        /// <summary>
++        /// The actor for the current request, built ONLY from the signed-in cookie (user id + Admin role).
++        /// Never build an actor from a form field or a query string.
++        /// </summary>
++        public static Actor ToActor(this ClaimsPrincipal user) =>
++            new Actor(user.FindFirst(ClaimTypes.NameIdentifier)?.Value, user.IsInRole("Admin"));
++    }
++}
+diff --git a/ScientificClinics.Web/Security/ControllerAccessExtensions.cs b/ScientificClinics.Web/Security/ControllerAccessExtensions.cs
+new file mode 100644
+index 0000000..1dbc5bc
+--- /dev/null
++++ b/ScientificClinics.Web/Security/ControllerAccessExtensions.cs
+@@ -0,0 +1,26 @@
++using Microsoft.AspNetCore.Mvc;
++using ScientificClinics.Application.Security;
++
++namespace ScientificClinics.Web.Security
++{
++    public static class ControllerAccessExtensions
++    {
++        /// <summary>
++        /// Maps a refused service call to an HTTP result, or returns null when the call was allowed.
++        ///   NotFound  -> 404
++        ///   Forbidden -> Forbid(): the cookie middleware redirects to /Account/AccessDenied (the 403 page),
++        ///                the same page a role check ([Authorize(Roles = "Admin")]) ends on.
++        /// Usage:  var denied = this.Denial(outcome); if (denied != null) return denied;
++        /// </summary>
++        public static IActionResult? Denial(this ControllerBase controller, AccessResult access) =>
++            access switch
++            {
++                AccessResult.NotFound => controller.NotFound(),
++                AccessResult.Forbidden => controller.Forbid(),
++                _ => null
++            };
++
++        public static IActionResult? Denial(this ControllerBase controller, ActionOutcome outcome) =>
++            controller.Denial(outcome.Access);
++    }
++}

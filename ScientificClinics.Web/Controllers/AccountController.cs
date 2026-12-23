@@ -9,6 +9,7 @@ using ScientificClinics.Domain.Entities;
 using ScientificClinics.Infrastructure;
 using System.Security.Claims;
 using static ScientificClinics.Application.Dtos.Account;
+using ScientificClinics.Web.Security;
 using static ScientificClinics.Web.Helpers.StaticUrls;
 
 namespace ScientificClinics.Web.Controllers
@@ -28,11 +29,13 @@ namespace ScientificClinics.Web.Controllers
             _applicationDb = dbContext;
          }
         [HttpGet]
+        [AllowAnonymous]
         public IActionResult Register()
         {
             return View();
         }
         [HttpPost]
+        [AllowAnonymous]
         public async Task<IActionResult> Register(Account.registerModel registerModel)
         {
             if (!ModelState.IsValid)
@@ -75,6 +78,7 @@ namespace ScientificClinics.Web.Controllers
         }
 
         [HttpGet]
+        [AllowAnonymous]
         public IActionResult Login(string? returnUrl = null)
         {
             // The ReturnUrl added by the cookie middleware must reach the form (it used to be dropped),
@@ -87,6 +91,7 @@ namespace ScientificClinics.Web.Controllers
         }
 
         [HttpPost]
+        [AllowAnonymous]
         public async Task<IActionResult> Login(Account.loginModel loginModel)
         {
             // Never trust the posted ReturnUrl. ModelState is cleared for it because the hidden input
@@ -150,7 +155,9 @@ namespace ScientificClinics.Web.Controllers
             return View();
         }
 
+        // Public on purpose: signing out must work (and do nothing) even when the session has already expired.
         [HttpPost]
+        [AllowAnonymous]
         public async Task<IActionResult> Logout()
         {
             await _signInManager.SignOutAsync();
@@ -158,7 +165,8 @@ namespace ScientificClinics.Web.Controllers
 
         }
 
-        //[Authorize]
+        // S3: a profile (e-mail, phone, birthday) is shown to signed-in users only.
+        [Authorize]
         public IActionResult Profile(string userId)
         {
  
@@ -205,6 +213,12 @@ namespace ScientificClinics.Web.Controllers
         [Authorize]
         public IActionResult Edit(string userId)
         {
+            // S4: only the owner may open the edit form. Checked before the lookup, so another user's id and a
+            // non-existent id look the same (403) and nothing about the account is revealed.
+            if (!User.ToActor().Is(userId))
+            {
+                return Forbid();
+            }
             ApplicationUser user = _accountService.GetData(userId);
             if (user == null)
             {
@@ -238,12 +252,23 @@ namespace ScientificClinics.Web.Controllers
         [Authorize]
         public async Task<IActionResult> Edit(userProfileEdit  userData)
         {
+            // S4: never trust the Id in the form. It must be the signed-in user's own id.
+            var actor = User.ToActor();
+            if (!actor.Is(userData.Id))
+            {
+                return Forbid();
+            }
+
             GetViewBagData();
             if (ModelState.IsValid)
             {
-                ApplicationUser user = _accountService.GetById(userData.Id); 
-                bool Result = _accountService.Update(userData);
-                if (!Result)
+                var updated = _accountService.UpdateProfile(userData, actor);
+                var denied = this.Denial(updated);
+                if (denied != null)
+                {
+                    return denied;
+                }
+                if (!updated.Succeeded)
                 {
                     TempData["Error"] = "عذرا فشل  تحديث بياناتك  حاول مرة اخرى";
                     return View(userData);
@@ -252,7 +277,7 @@ namespace ScientificClinics.Web.Controllers
                 }
                 if (userData.Password!=null && userData.newPassword!=null)
                     {
-                        var result =await _accountService.ChangePassword(userData.Id, userData.Password, userData.newPassword);
+                        var result =await _accountService.ChangePassword(actor, userData.Password, userData.newPassword);
                         if (!result.Succeeded)
                         {
                             TempData["Error"] = "عذرا فشل  تحديث بياناتك  حاول مرة اخرى";

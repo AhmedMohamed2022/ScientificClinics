@@ -7,6 +7,7 @@ using ScientificClinics.Application.ClinicServices;
 using ScientificClinics.Application.Dtos;
 using ScientificClinics.Application.EmailService;
 using ScientificClinics.Application.FileServices;
+using ScientificClinics.Application.Security;
 using ScientificClinics.Domain.Entities;
 using ScientificClinics.Domain.Interfaces;
 using ScientificClinics.Infrastructure;
@@ -58,8 +59,74 @@ namespace ScientificClinics.Application.ClinicReservationService
 
 
 
-        public async Task<bool> Create(ClinicReserviationDto.ClinicReserviationDtoForAdd dto)
+        // ---------------------------------------------------------------------------------------------
+        // Access control (Phase 2). Every state-changing method takes the Actor and checks it HERE:
+        //   Patient  = the user who booked          Provider = the owner of the reservation's clinic
+        //   Admin    = the Admin role
+        // A method names the roles it allows; anyone else gets Forbidden, a missing reservation gets NotFound,
+        // and nothing is changed in either case.
+        // ---------------------------------------------------------------------------------------------
+        [Flags]
+        private enum Role { None = 0, Patient = 1, Provider = 2, Admin = 4 }
+
+        private static Role RoleOf(ClinicReservation reservation, Actor actor)
         {
+            Role role = Role.None;
+            if (!actor.IsSignedIn)
+            {
+                return role;
+            }
+            if (actor.IsAdmin) role |= Role.Admin;
+            if (actor.Is(reservation.PatientUserId)) role |= Role.Patient;
+            if (reservation.Clinic != null && actor.Is(reservation.Clinic.ApplicationUserId)) role |= Role.Provider;
+            return role;
+        }
+
+        // Loads the reservation (tracked, with clinic owner and patient) and checks the actor against the allowed roles.
+        private (AccessResult Access, ClinicReservation? Reservation) LoadFor(int id, Actor actor, Role allowed)
+        {
+            ClinicReservation? reservation = _dbContext.clinicReservation
+                .Include(R => R.Clinic).ThenInclude(C => C.ApplicationUser)
+                .Include(R => R.PatientUser)
+                .FirstOrDefault(R => R.Id == id);
+            if (reservation == null)
+            {
+                return (AccessResult.NotFound, null);
+            }
+            return (RoleOf(reservation, actor) & allowed) != 0
+                ? (AccessResult.Ok, reservation)
+                : (AccessResult.Forbidden, null);
+        }
+
+        public (AccessResult Access, ClinicReservation? Reservation) GetForParticipant(int id, Actor actor) =>
+            LoadFor(id, actor, Role.Patient | Role.Provider);
+
+        // D8: a notification e-mail must never block, fail or roll back work that is already saved.
+        // The send is awaited so it still happens inside the request, but any failure is only logged.
+        private async Task NotifyAsync(string what, int reservationId, Func<Task<string>> send)
+        {
+            try
+            {
+                string result = await send();
+                if (result != "Success")
+                {
+                    _logger.LogWarning("Reservation {ReservationId}: the work was saved but the '{What}' e-mail was not sent.", reservationId, what);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Reservation {ReservationId}: the work was saved but sending the '{What}' e-mail threw.", reservationId, what);
+            }
+        }
+
+        public async Task<bool> Create(ClinicReserviationDto.ClinicReserviationDtoForAdd dto, Actor actor)
+        {
+            if (!actor.IsSignedIn)
+            {
+                return false;
+            }
+
+            int reservationId = 0;
             try
             {
                 // Convert the string to DateTime first
@@ -69,13 +136,12 @@ namespace ScientificClinics.Application.ClinicReservationService
                     TimeOnly StartTime = TimeOnly.FromDateTime(dateTime1);
                     // Then convert to TimeOnly
                     TimeOnly EndTime = TimeOnly.FromDateTime(dateTime2);
-                    string userId = null; //userId;
                     ClinicReservation Reservation = new ClinicReservation()
                     {
                         ClinicId = dto.ClinicId,
                         FeesConsultationTimeinMinutes = dto.FeesConsultationTimeinMinutes,
                         ConsultationTimeinMinutes = dto.ConsultationTimeinMinutes,
-                        PatientUserId = dto.PatientUserId,
+                        PatientUserId = actor.UserId!,   // always the signed-in user, never the posted PatientUserId
                         startTime = StartTime,
                         endTime = EndTime,
                         IsPaid = true,
@@ -90,34 +156,31 @@ namespace ScientificClinics.Application.ClinicReservationService
                     };
                     Add(Reservation);
                     _unitOfWork.SaveChanges();// Assuming SaveChangesAsync is implemented
-                    if (Reservation.Id != 0)
-                    {
-                        
-                      ClinicReservation clinicReservationdb=  getReservation(Reservation.Id);
-                        string Link = "https://sclinic.arid.my/ClinicReservation/BookingsOnMyClinics";
-                       var result = await  _emailService.NewReservation(clinicReservationdb.Clinic.ApplicationUser.Email, clinicReservationdb.PatientUser.ArName, clinicReservationdb.Clinic.Name,clinicReservationdb.AppointmentDate.ToString("dd-MM-yyyy"),clinicReservationdb.startTime.ToString(),clinicReservationdb.endTime.ToString(),clinicReservationdb.ConsultationTimeinMinutes,Link);
-                        if(result== "Failed")
-                        {
-                            return false;
-                        }
-
-
-                    }
-
-                    return true;
+                    reservationId = Reservation.Id;
                 }
-                return false;
-
+                else
+                {
+                    return false;
+                }
             }
             catch (Exception ex)
             {
+                _logger.LogError(ex, "Creating a reservation failed.");
                 return false;
             }
- 
-              
 
+            // The booking is saved. Telling the provider is best effort (D8).
+            if (reservationId != 0)
+            {
+                await NotifyAsync("new reservation", reservationId, async () =>
+                {
+                    ClinicReservation clinicReservationdb = getReservation(reservationId);
+                    string Link = "https://sclinic.arid.my/ClinicReservation/BookingsOnMyClinics";
+                    return await _emailService.NewReservation(clinicReservationdb.Clinic.ApplicationUser.Email, clinicReservationdb.PatientUser.ArName, clinicReservationdb.Clinic.Name,clinicReservationdb.AppointmentDate.ToString("dd-MM-yyyy"),clinicReservationdb.startTime.ToString(),clinicReservationdb.endTime.ToString(),clinicReservationdb.ConsultationTimeinMinutes,Link);
+                });
+            }
 
-            
+            return true;
         }
 
         public ClinicReservation getReservation(int Id) {
@@ -130,153 +193,143 @@ namespace ScientificClinics.Application.ClinicReservationService
             return clinicReservationdb;
 
         }
-        public ClinicReserviationDtoForShow GetDetails(int id)
+        public (AccessResult Access, ClinicReserviationDtoForShow? Data) GetDetails(int id, Actor actor)
         {
-            ClinicReservation clinicReservation = getReservation(id);
-            if (clinicReservation != null)
+            // Shows both parties' phone and e-mail and both complaints: Admin only.
+            var (access, clinicReservation) = LoadFor(id, actor, Role.Admin);
+            if (access != AccessResult.Ok)
             {
-                ClinicReserviationDtoForShow clinicReserviationDtoForShow = new ClinicReserviationDtoForShow()
-                {
-                   Id = clinicReservation.Id,
-                   ClinicName=clinicReservation.Clinic.Name,
-                   PatientComplaints=clinicReservation.PatientComplaints,
-                   ProviderComplaints=clinicReservation.ProviderComplaints,
-                    FeesConsultationTimeinMinutes=clinicReservation.FeesConsultationTimeinMinutes,
-                    ConsultationTimeinMinutes=clinicReservation.ConsultationTimeinMinutes,
-                    AppointmentDate=clinicReservation.AppointmentDate,
-                    ReservationDate=clinicReservation.BookingDate.ToString("dd-MM-yyyy hh:mm tt"),
-                     ClinicReservationStatus=clinicReservation.ClinicReservationStatus.ToString(),
-                    Requester = clinicReservation.PatientUser.ArName,
-                    RequesterEmail = clinicReservation.PatientUser.Email,
-                    RequesterPhone=clinicReservation.PatientUser.PhoneNumber,
-                    Researcher = clinicReservation.Clinic.ApplicationUser.ArName,
-                    ResearcherEmail=clinicReservation.Clinic.ApplicationUser.Email,
-                    ResearcherPhone=clinicReservation.Clinic.ApplicationUser.PhoneNumber
-                   };
-                return clinicReserviationDtoForShow;
-
+                return (access, null);
             }
 
-            return null;
+            ClinicReserviationDtoForShow clinicReserviationDtoForShow = new ClinicReserviationDtoForShow()
+            {
+               Id = clinicReservation!.Id,
+               ClinicName=clinicReservation.Clinic.Name,
+               PatientComplaints=clinicReservation.PatientComplaints,
+               ProviderComplaints=clinicReservation.ProviderComplaints,
+                FeesConsultationTimeinMinutes=clinicReservation.FeesConsultationTimeinMinutes,
+                ConsultationTimeinMinutes=clinicReservation.ConsultationTimeinMinutes,
+                AppointmentDate=clinicReservation.AppointmentDate,
+                ReservationDate=clinicReservation.BookingDate.ToString("dd-MM-yyyy hh:mm tt"),
+                 ClinicReservationStatus=clinicReservation.ClinicReservationStatus.ToString(),
+                Requester = clinicReservation.PatientUser.ArName,
+                RequesterEmail = clinicReservation.PatientUser.Email,
+                RequesterPhone=clinicReservation.PatientUser.PhoneNumber,
+                Researcher = clinicReservation.Clinic.ApplicationUser.ArName,
+                ResearcherEmail=clinicReservation.Clinic.ApplicationUser.Email,
+                ResearcherPhone=clinicReservation.Clinic.ApplicationUser.PhoneNumber
+               };
+            return (AccessResult.Ok, clinicReserviationDtoForShow);
         }
 
-        public async Task<bool> AddComplaintByProvider(int Id,string Complaint)
+        public async Task<ActionOutcome> AddComplaintByProvider(int Id, string Complaint, Actor actor)
         {
+            var (access, reservation) = LoadFor(Id, actor, Role.Provider);
+            if (access != AccessResult.Ok)
+            {
+                return ActionOutcome.FromAccess(access);
+            }
+
             try
             {
-                var Reservation = getReservation(Id);
-
-                if (Reservation != null)
-                {
-
-                    Reservation.ProviderComplaints = Complaint;
-                    Update(Reservation);
-                    _unitOfWork.SaveChanges();// Assuming SaveChangesAsync is implemented
-
-                   ApplicationUser Admin=await _accountService.GetAdminData();
-                    if (Admin != null)
-                    {
-                        string Link = $"https://sclinic.arid.my/ClinicReservation/Details/{Reservation.Id}";
-
-                        var result = await _emailService.SendComplaint(Admin.Email, Admin.ArName, Reservation.Clinic.ApplicationUser.ArName, Reservation.Clinic.ApplicationUser.Email, Complaint, Link);
-                       if(result == "Failed")
-                        {
-                            return false;
-                        }
-                    }
-
-                    return true;   
-                }
-
-
-                return false;  
-
+                reservation!.ProviderComplaints = Complaint;
+                _unitOfWork.SaveChanges();
             }
             catch (Exception ex)
             {
-                return false;
-
+                _logger.LogError(ex, "Saving the provider complaint for reservation {ReservationId} failed.", Id);
+                return ActionOutcome.Failure();
             }
+
+            // Saved. Telling the admin is best effort (D8).
+            await NotifyAsync("provider complaint", Id, async () =>
+            {
+                ApplicationUser? Admin = await _accountService.GetAdminData();
+                if (Admin == null)
+                {
+                    return "Success";
+                }
+                string Link = $"https://sclinic.arid.my/ClinicReservation/Details/{reservation!.Id}";
+                return await _emailService.SendComplaint(Admin.Email, Admin.ArName, reservation.Clinic.ApplicationUser.ArName, reservation.Clinic.ApplicationUser.Email, Complaint, Link);
+            });
+
+            return ActionOutcome.Success();
         }
-        public async Task<bool> AddComplaintByClient(int Id, string Complaint)
+
+        public async Task<ActionOutcome> AddComplaintByClient(int Id, string Complaint, Actor actor)
         {
+            var (access, reservation) = LoadFor(Id, actor, Role.Patient);
+            if (access != AccessResult.Ok)
+            {
+                return ActionOutcome.FromAccess(access);
+            }
+
             try
             {
-                var Reservation = GetById(Id);
-
-                if (Reservation != null)
-                {
-
-                    Reservation.PatientComplaints = Complaint;
-                    Update(Reservation);
-                    _unitOfWork.SaveChanges();// Assuming SaveChangesAsync is implemented
-                    ApplicationUser Admin = await _accountService.GetAdminData();
-                    if (Admin != null)
-                    {
-                        string Link = $"https://sclinic.arid.my/ClinicReservation/Details/{Reservation.Id}";
-                        var result = await _emailService.SendComplaint(Admin.Email, Admin.ArName, Reservation.PatientUser.ArName, Reservation.PatientUser.Email, Complaint, Link);
-                       if (result == "Failed")
-                        {
-                            return false;
-                        }
-                    }
-
-                    return true;
-                }
-
-
-                return false;
-
+                reservation!.PatientComplaints = Complaint;
+                _unitOfWork.SaveChanges();
             }
             catch (Exception ex)
             {
-                return false;
-
+                _logger.LogError(ex, "Saving the patient complaint for reservation {ReservationId} failed.", Id);
+                return ActionOutcome.Failure();
             }
+
+            // Saved. Telling the admin is best effort (D8).
+            await NotifyAsync("patient complaint", Id, async () =>
+            {
+                ApplicationUser? Admin = await _accountService.GetAdminData();
+                if (Admin == null)
+                {
+                    return "Success";
+                }
+                string Link = $"https://sclinic.arid.my/ClinicReservation/Details/{reservation!.Id}";
+                return await _emailService.SendComplaint(Admin.Email, Admin.ArName, reservation.PatientUser.ArName, reservation.PatientUser.Email, Complaint, Link);
+            });
+
+            return ActionOutcome.Success();
         }
 
-        public async Task<bool> CreateMeeting(int Id, string Link)
+        // Provider only: adds the meeting link (or channel) to one of the bookings on THEIR clinic.
+        public async Task<ActionOutcome> CreateMeeting(int Id, string Link, Actor actor)
         {
+            var (access, Reservation) = LoadFor(Id, actor, Role.Provider);
+            if (access != AccessResult.Ok)
+            {
+                return ActionOutcome.FromAccess(access);
+            }
+
             try
             {
-                var Reservation = _dbContext.clinicReservation.Include(R => R.PatientUser).FirstOrDefault(R => R.Id == Id);
-                if (Reservation != null)
-                {
-                    Reservation.ChannelName = Link;
-                    Update(Reservation);
-                    _unitOfWork.SaveChanges();// Assuming SaveChangesAsync is implemented
-
-                    // The meeting is saved at this point. A notification failure must never block or undo it.
-                    try
-                    {
-                        string Link1 = "https://sclinic.arid.my/ClinicReservation/MyBookings";
-                        string Result = await _emailService.SendEmailTo(Reservation.PatientUser.Email, "ResearcherMsg.html", Reservation.PatientUser.ArName, Reservation.AppointmentDate,
-                            Reservation.startTime.ToString(), Reservation.endTime.ToString(), Link, Link1);
-                        if (Result != "Success")
-                        {
-                            _logger.LogWarning("Meeting for reservation {ReservationId} was saved but the patient email was not sent.", Id);
-                        }
-                    }
-                    catch (Exception emailEx)
-                    {
-                        _logger.LogWarning(emailEx, "Meeting for reservation {ReservationId} was saved but sending the patient email threw.", Id);
-                    }
-
-                    return true;
-                }
-                return false;
-
+                Reservation!.ChannelName = Link;
+                _unitOfWork.SaveChanges();// Assuming SaveChangesAsync is implemented
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "CreateMeeting failed for reservation {ReservationId}.", Id);
-                return false;
-
+                return ActionOutcome.Failure();
             }
+
+            // The meeting is saved at this point. A notification failure must never block or undo it.
+            await NotifyAsync("meeting link", Id, async () =>
+            {
+                string Link1 = "https://sclinic.arid.my/ClinicReservation/MyBookings";
+                return await _emailService.SendEmailTo(Reservation.PatientUser.Email, "ResearcherMsg.html", Reservation.PatientUser.ArName, Reservation.AppointmentDate,
+                    Reservation.startTime.ToString(), Reservation.endTime.ToString(), Link, Link1);
+            });
+
+            return ActionOutcome.Success();
         }
 
-        public List<ClinicReserviationDto.ClinicReserviationDtoForShow> GetAll()
+        // Admin only. Every reservation of every user.
+        public List<ClinicReserviationDto.ClinicReserviationDtoForShow> GetAll(Actor actor)
         {
+            if (!actor.IsAdmin)
+            {
+                throw new UnauthorizedAccessException("Only an admin may list every reservation.");
+            }
+
             var query = _dbContext.clinicReservation
                            .Include(c => c.Clinic)
                            .ThenInclude(C=>C.ApplicationUser)
@@ -305,22 +358,33 @@ namespace ScientificClinics.Application.ClinicReservationService
             }).ToList();
         }
 
-        public List<ClinicReserviationDto.ClinicReserviationDtoForShow> Get(string PatientUserId , string ClinicUserId)
+        // Bookings I made as a patient. The user is always the actor (no id parameter that could be swapped).
+        public List<ClinicReserviationDto.ClinicReserviationDtoForShow> GetPatientBookings(Actor actor)
         {
-            var query = _dbContext.clinicReservation
-                .Include(c=>c.Clinic)
-                .Include(c=>c.PatientUser)
-                .OrderByDescending(r => r.Id).AsQueryable();
-            if (PatientUserId != null)
+            if (!actor.IsSignedIn)
             {
-                query = query.Where(R => R.PatientUserId == PatientUserId);
+                return new List<ClinicReserviationDto.ClinicReserviationDtoForShow>();
             }
-            else if (ClinicUserId != null)
-            {
-                query = query.Where(R => R.Clinic.ApplicationUserId == ClinicUserId);
+            string patientUserId = actor.UserId!;
+            return ProjectForList(_dbContext.clinicReservation.Where(R => R.PatientUserId == patientUserId));
+        }
 
+        // Bookings other people made on clinics I own (provider).
+        public List<ClinicReserviationDto.ClinicReserviationDtoForShow> GetProviderBookings(Actor actor)
+        {
+            if (!actor.IsSignedIn)
+            {
+                return new List<ClinicReserviationDto.ClinicReserviationDtoForShow>();
             }
-            return query.Select(R => new ClinicReserviationDto.ClinicReserviationDtoForShow()
+            string clinicUserId = actor.UserId!;
+            return ProjectForList(_dbContext.clinicReservation.Where(R => R.Clinic.ApplicationUserId == clinicUserId));
+        }
+
+        private static List<ClinicReserviationDto.ClinicReserviationDtoForShow> ProjectForList(IQueryable<ClinicReservation> source)
+        {
+            return source
+                .OrderByDescending(r => r.Id)
+                .Select(R => new ClinicReserviationDto.ClinicReserviationDtoForShow()
             {
                 Id= R.Id,
                 ClinicName=R.Clinic.Name,
@@ -347,134 +411,133 @@ namespace ScientificClinics.Application.ClinicReservationService
             return _dbContext.clinicReservation.FirstOrDefault(R => R.startTime == start && R.endTime == end );
         }
        
-        public async Task<bool> FinishService(int id)
+        // Provider closes the booking (the patient pays the provider) or Admin closes it for them (Finish1).
+        // The e-mails are sent AFTER the commit: a mail failure must not undo the money movement (D8).
+        public async Task<ActionOutcome> FinishService(int id, Actor actor)
         {
+            var (access, reservation) = LoadFor(id, actor, Role.Provider | Role.Admin);
+            if (access != AccessResult.Ok)
+            {
+                return ActionOutcome.FromAccess(access);
+            }
+            if (reservation!.ClinicReservationStatus == Web.Helpers.ConstentData.ClinicReservationStatus.Confirmed)
+            {
+                return ActionOutcome.Success("تم اغلاق الحجز من قبل");
+            }
+
+            string patientId = reservation.PatientUserId;
+            string providerId = reservation.Clinic.ApplicationUserId!;
+            decimal fees = reservation.FeesConsultationTimeinMinutes;
+            string clinicName = reservation.Clinic.Name;
+
             // Start a database transaction
             using var transaction = await _dbContext.Database.BeginTransactionAsync();
 
             try
             {
-                // Step 1: Fetch Reservation data
-                var reservation = await _dbContext.clinicReservation.Include(R => R.Clinic).Include(R => R.PatientUser).FirstOrDefaultAsync(R => R.Id == id);
-                if (reservation == null)
-                {
-                    return false; // Reservation not found
-                }
-
-                // Step 2: Update reservation status
+                // Step 1: Update reservation status
                 reservation.ClinicReservationStatus = Web.Helpers.ConstentData.ClinicReservationStatus.Confirmed;
-                Update(reservation);
                 await _dbContext.SaveChangesAsync();
 
-                // Step 3: Check if the patient has sufficient balance
-                var hasFees = await _accountService.HasBalanceAsync(reservation.PatientUserId, reservation.FeesConsultationTimeinMinutes);
+                // Step 2: Check if the patient has sufficient balance
+                var hasFees = await _accountService.HasBalanceAsync(patientId, fees);
                 if (!hasFees)
                 {
                     await transaction.RollbackAsync();
-                    return false; // Insufficient balance
+                    return ActionOutcome.Failure(); // Insufficient balance
                 }
 
-                // Step 4: Deduct balance from the patient
-                var deductSuccess = await _accountService.DeductBalance(reservation.PatientUserId, reservation.FeesConsultationTimeinMinutes);
+                // Step 3: Deduct balance from the patient
+                var deductSuccess = await _accountService.DeductBalance(patientId, fees);
                 if (!deductSuccess)
                 {
                     await transaction.RollbackAsync();
-                    return false;
+                    return ActionOutcome.Failure();
                 }
 
-                // Step 5: Retrieve balance for the clinic
-                var retrieveSuccess = await _accountService.RetriveBalance(reservation.Clinic.ApplicationUserId, reservation.FeesConsultationTimeinMinutes);
+                // Step 4: Retrieve balance for the clinic
+                var retrieveSuccess = await _accountService.RetriveBalance(providerId, fees);
                 if (!retrieveSuccess)
                 {
                     await transaction.RollbackAsync();
-                    return false;
-                }
-
-                // Step 6: Send a notification
-                var messageSuccess = await SendMessageByBalance(
-                    reservation.PatientUserId,
-                    reservation.Clinic.ApplicationUserId,
-                    reservation.FeesConsultationTimeinMinutes,
-                    reservation.Clinic.Name);
-
-                if (!messageSuccess)
-                {
-                    await transaction.RollbackAsync();
-                    return false;
+                    return ActionOutcome.Failure();
                 }
 
                 // Commit transaction if all steps succeed
                 await transaction.CommitAsync();
-                return true;
             }
             catch (Exception ex)
             {
                 // Rollback transaction in case of error
+                _logger.LogError(ex, "FinishService failed for reservation {ReservationId}; the transaction was rolled back.", id);
                 await transaction.RollbackAsync();
-                return false;
+                return ActionOutcome.Failure();
             }
+
+            // Committed. Notifications are best effort (D8).
+            await NotifyAsync("balance change", id, () => SendMessageByBalance(patientId, providerId, fees, clinicName).ContinueWith(t => t.Result ? "Success" : "Failed"));
+            return ActionOutcome.Success();
         }
-       
-        public async Task<bool> FinishService2(int Id)
+
+        // Admin only ("Finish2"): reverses the payment, money goes from the provider back to the patient.
+        public async Task<ActionOutcome> FinishService2(int Id, Actor actor)
         {
+            var (access, reservation) = LoadFor(Id, actor, Role.Admin);
+            if (access != AccessResult.Ok)
+            {
+                return ActionOutcome.FromAccess(access);
+            }
+
+            string patientId = reservation!.PatientUserId;
+            string providerId = reservation.Clinic.ApplicationUserId!;
+            decimal fees = reservation.FeesConsultationTimeinMinutes;
+            string clinicName = reservation.Clinic.Name;
+
             using var transaction = await _dbContext.Database.BeginTransactionAsync();
 
             try
             {
-
-                var reservation = await _dbContext.clinicReservation.Include(R => R.Clinic).Include(R => R.PatientUser).FirstOrDefaultAsync(R => R.Id == Id);
-                if (reservation == null)
-                {
-                    return false; // Reservation not found
-                }
-
-
                 reservation.ClinicReservationStatus = Web.Helpers.ConstentData.ClinicReservationStatus.Confirmed;
-                Update(reservation);
                 await _dbContext.SaveChangesAsync();
 
-                // Step 3: Check if the patient has sufficient balance
-                var hasFees = await _accountService.HasBalanceAsync(reservation.Clinic.ApplicationUserId, reservation.FeesConsultationTimeinMinutes);
+                // Step 3: Check that the provider has the balance to give back
+                var hasFees = await _accountService.HasBalanceAsync(providerId, fees);
                 if (!hasFees)
                 {
                     await transaction.RollbackAsync();
-                    return false; // Insufficient balance
+                    return ActionOutcome.Failure(); // Insufficient balance
                 }
 
-                // Step 4: Deduct balance from the patient
-                var deductSuccess = await _accountService.DeductBalance(reservation.Clinic.ApplicationUserId, reservation.FeesConsultationTimeinMinutes);
+                // Step 4: Deduct balance from the provider
+                var deductSuccess = await _accountService.DeductBalance(providerId, fees);
                 if (!deductSuccess)
                 {
                     await transaction.RollbackAsync();
-                    return false;
+                    return ActionOutcome.Failure();
                 }
 
-                // Step 5: Retrieve balance for the clinic
-                var retrieveSuccess = await _accountService.RetriveBalance(reservation.PatientUserId, reservation.FeesConsultationTimeinMinutes);
+                // Step 5: Give it to the patient
+                var retrieveSuccess = await _accountService.RetriveBalance(patientId, fees);
                 if (!retrieveSuccess)
                 {
                     await transaction.RollbackAsync();
-                    return false;
-                }
-
-                var messageSuccess = await SendMessageByBalance(reservation.Clinic.ApplicationUserId, reservation.PatientUserId, reservation.FeesConsultationTimeinMinutes, reservation.Clinic.Name);
-
-                if (!messageSuccess)
-                {
-                    await transaction.RollbackAsync();
-                    return false;
+                    return ActionOutcome.Failure();
                 }
 
                 // Commit transaction if all steps succeed
                 await transaction.CommitAsync();
-                return true;
             }
             catch (Exception ex)
             {
                 // Rollback transaction in case of error
+                _logger.LogError(ex, "FinishService2 failed for reservation {ReservationId}; the transaction was rolled back.", Id);
                 await transaction.RollbackAsync();
-                return false;
+                return ActionOutcome.Failure();
             }
+
+            // Committed. Notifications are best effort (D8).
+            await NotifyAsync("balance change", Id, () => SendMessageByBalance(providerId, patientId, fees, clinicName).ContinueWith(t => t.Result ? "Success" : "Failed"));
+            return ActionOutcome.Success();
         }
 
         public async Task<bool> SendMessageByBalance(string TransformerId,string RecipientId,decimal value, string ClinicName)
@@ -494,19 +557,28 @@ namespace ScientificClinics.Application.ClinicReservationService
             return true;
         }
 
-        public void PatientReview(int Id, int Rating, string Review)
+        // Patient only: only the user who booked may rate it.
+        public ActionOutcome PatientReview(int Id, int Rating, string Review, Actor actor)
         {
-            var Reservation = GetById(Id);
-            if (Reservation != null)
+            var (access, Reservation) = LoadFor(Id, actor, Role.Patient);
+            if (access != AccessResult.Ok)
             {
-                Reservation.Rating = Rating;
-                Reservation.ReviewByPatient = Review;
-                Reservation.Rated = true;
-                Update(Reservation);
-                _unitOfWork.SaveChanges();// Assuming SaveChangesAsync is implemented
-
+                return ActionOutcome.FromAccess(access);
             }
 
+            try
+            {
+                Reservation!.Rating = Rating;
+                Reservation.ReviewByPatient = Review;
+                Reservation.Rated = true;
+                _unitOfWork.SaveChanges();// Assuming SaveChangesAsync is implemented
+                return ActionOutcome.Success();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Saving the review for reservation {ReservationId} failed.", Id);
+                return ActionOutcome.Failure();
+            }
         }
 
         public ClinicReserviationDto.AppointmentAvailable DivideTime(string startTimeString, string endTimeString, int interval)
@@ -608,108 +680,95 @@ namespace ScientificClinics.Application.ClinicReservationService
 
         }
 
-        public bool LeaveMeeting(int id, int TakenTime)
+        // Admin only until Phase 3 replaces it. This used to be callable by anyone and marked a booking
+        // "Confirmed" without moving any money.
+        public ActionOutcome LeaveMeeting(int id, int TakenTime, Actor actor)
         {
+            var (access, Reservation) = LoadFor(id, actor, Role.Admin);
+            if (access != AccessResult.Ok)
+            {
+                return ActionOutcome.FromAccess(access);
+            }
+
             try
             {
-                var Reservation = GetById(id);
-                if (Reservation != null)
-                {
-                     Reservation.ClinicReservationStatus = Web.Helpers.ConstentData.ClinicReservationStatus.Confirmed;
-                    Update(Reservation);
-                    _unitOfWork.SaveChanges();// Assuming SaveChangesAsync is implemented
-                    return true;
-                }
-                return false;
-            }
-            catch(Exception ex)
-            {
-                return false;
-            }
-        }
-
-         public async Task<(bool Successed, string[] Errors)> Cancel(int Id)
-        {
-            try
-            {
-                var Reservation = GetById(Id);
-
-                 Reservation.ClinicReservationStatus = Web.Helpers.ConstentData.ClinicReservationStatus.Cancelled;
-                        Update(Reservation);
-                        _unitOfWork.SaveChanges();// Assuming SaveChangesAsync is implemented
-                       return (true,null);
-                
- 
+                Reservation!.ClinicReservationStatus = Web.Helpers.ConstentData.ClinicReservationStatus.Confirmed;
+                _unitOfWork.SaveChanges();// Assuming SaveChangesAsync is implemented
+                return ActionOutcome.Success();
             }
             catch (Exception ex)
             {
-                return (false, new string[] { "عذرا حدثت مشكلة اثناء الغاء الحجز" });
-
+                _logger.LogError(ex, "LeaveMeeting failed for reservation {ReservationId}.", id);
+                return ActionOutcome.Failure();
             }
         }
 
-     
-
-        
-           
-
-        public async Task<bool> Approved(int Id, bool Approved)
+        // Patient or provider of the reservation (Cancel1) or Admin (Cancel2).
+        // A patient/provider may cancel only within 48 hours of booking (Admin is not limited). N15 changes the basis in Phase 3.
+        public async Task<ActionOutcome> Cancel(int Id, Actor actor)
         {
+            var (access, Reservation) = LoadFor(Id, actor, Role.Patient | Role.Provider | Role.Admin);
+            if (access != AccessResult.Ok)
+            {
+                return ActionOutcome.FromAccess(access);
+            }
+
+            if (!actor.IsAdmin)
+            {
+                TimeSpan difference = DateTime.Now - Reservation!.BookingDate;
+                if (difference.TotalHours > 48)
+                {
+                    return ActionOutcome.Failure("الحجز تجاوز 48 ساعة");
+                }
+            }
+
             try
             {
-                var Reservation = GetById(Id);
-                if (Reservation != null)
-                {
-                    if (Approved == false)
-                    {
-                        Reservation.Approved = Approved;
-                        Reservation.ClinicReservationStatus = Web.Helpers.ConstentData.ClinicReservationStatus.Cancelled;
-                    }
-                    else
-                    {
-                        Reservation.Approved = Approved;
-
-                    }
-                    Update(Reservation);
-                    _unitOfWork.SaveChanges();// Assuming SaveChangesAsync is implemented
-                    //if (Reservation.Approved == true)
-                    //{
-                    //    var resullt = await _accountService.DeductBalance(Reservation.PatientUserId, Reservation.FeesConsultationTimeinMinutes);
-                    //    if (resullt == false)
-                    //    {
-                    //        return false;
-                    //    }
-                    //}
-                    ClinicReservation clinicReservationdb = getReservation(Reservation.Id);
-                    string Msg = "";
-                    if (Reservation.Approved == true)
-                    {
-                         Msg = $" تم المواقفة على الحجز  الخاص بك بواسطة {clinicReservationdb.Clinic.ApplicationUser.ArName} فى العياد ة  {clinicReservationdb.Clinic.Name}";
-
-                    }
-                    else
-                    {
-                         Msg = $" تم رفض  الحجز  الخاص بك بواسطة {clinicReservationdb.Clinic.ApplicationUser.ArName} فى العياد ة  {clinicReservationdb.Clinic.Name}";
-
-                    }
-
-
-                    var result = await _emailService.SendEmail(clinicReservationdb.PatientUser.Email, "temp3.html", clinicReservationdb.PatientUser.ArName, Msg, "حجز جديد");
-                        if (result == "Failed")
-                        {
-                            return false;
-                        }
-
-
-                    
-                    return true;
-                }
-                return false;
+                Reservation!.ClinicReservationStatus = Web.Helpers.ConstentData.ClinicReservationStatus.Cancelled;
+                _unitOfWork.SaveChanges();// Assuming SaveChangesAsync is implemented
+                return ActionOutcome.Success();
             }
             catch (Exception ex)
             {
-                return false;
+                _logger.LogError(ex, "Cancel failed for reservation {ReservationId}.", Id);
+                return ActionOutcome.Failure("عذرا حدثت مشكلة اثناء الغاء الحجز");
             }
+        }
+
+        // Provider only: accept or reject a booking on THEIR clinic.
+        public async Task<ActionOutcome> Approved(int Id, bool Approved, Actor actor)
+        {
+            var (access, Reservation) = LoadFor(Id, actor, Role.Provider);
+            if (access != AccessResult.Ok)
+            {
+                return ActionOutcome.FromAccess(access);
+            }
+
+            try
+            {
+                Reservation!.Approved = Approved;
+                if (Approved == false)
+                {
+                    Reservation.ClinicReservationStatus = Web.Helpers.ConstentData.ClinicReservationStatus.Cancelled;
+                }
+                _unitOfWork.SaveChanges();// Assuming SaveChangesAsync is implemented
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Approving reservation {ReservationId} failed.", Id);
+                return ActionOutcome.Failure();
+            }
+
+            // Saved. Telling the patient is best effort (D8).
+            await NotifyAsync("approval", Id, async () =>
+            {
+                string Msg = Approved
+                    ? $" تم المواقفة على الحجز  الخاص بك بواسطة {Reservation!.Clinic.ApplicationUser.ArName} فى العياد ة  {Reservation.Clinic.Name}"
+                    : $" تم رفض  الحجز  الخاص بك بواسطة {Reservation!.Clinic.ApplicationUser.ArName} فى العياد ة  {Reservation.Clinic.Name}";
+                return await _emailService.SendEmail(Reservation.PatientUser.Email, "temp3.html", Reservation.PatientUser.ArName, Msg, "حجز جديد");
+            });
+
+            return ActionOutcome.Success();
         }
 
         public ClinicReservation GetLastReservationsByClinicId(int ClinicId, DayOfWeek day)

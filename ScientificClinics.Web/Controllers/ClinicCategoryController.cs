@@ -1,4 +1,5 @@
-﻿using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using ScientificClinics.Application.ClinicCategoryServices;
 using ScientificClinics.Application.Dtos;
@@ -9,6 +10,8 @@ using static ScientificClinics.Application.Dtos.ClinicCategoryDto;
 
 namespace ScientificClinics.Web.Controllers
 {
+    // Admin-only management: no page of these controllers is linked from a public page (Home links to Clinic/ClinicsByCategory).
+    [Authorize(Roles = "Admin")]
     public class ClinicCategoryController : Controller
     {
         private readonly ApplicationDbContext _context;

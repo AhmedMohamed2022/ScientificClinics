@@ -1,100 +1,17 @@
 using System.Net;
 using System.Text.RegularExpressions;
-using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
-using ScientificClinics.Infrastructure;
 using Xunit;
 
 namespace ScientificClinics.Tests;
 
 /// <summary>
-/// Runs the real app against a THROW-AWAY SQL Server database (migrations applied, so the role seed is real).
-/// Connection string: env var SC_TEST_CONNECTION, default Server=.;Database=ScientificClinicsDb_Tests;Trusted_Connection=True;TrustServerCertificate=True;
-/// The database is dropped and recreated once per test run. Never point it at your real database.
-/// Users are created through the real Register form (the first account becomes Admin) and logged in through the real Login form.
+/// Navigation smoke tests. The factory, the helpers (Register / LoginAs / NewUser / Token ...) and the throw-away
+/// database now live in AppTestBase.cs and are shared with AuthorizationTests.
 /// </summary>
-public class SqlServerAppFactory : WebApplicationFactory<Program>
+[Collection("App")]
+public class NavSmokeTests : AppTestBase
 {
-    private static readonly string Connection = Environment.GetEnvironmentVariable("SC_TEST_CONNECTION")
-        ?? "Server=.;Database=ScientificClinicsDb_Tests;Trusted_Connection=True;TrustServerCertificate=True;";
-
-    public SqlServerAppFactory()
-    {
-        if (!Connection.Contains("_Tests", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Refusing to run: the test database name must contain '_Tests'.");
-        using var scope = Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        db.Database.EnsureDeleted();
-        db.Database.Migrate();
-    }
-
-    protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
-    {
-        builder.UseSetting("ConnectionStrings:ScientificClinicsConnection", Connection);
-    }
-}
-
-public class NavSmokeTests : IClassFixture<SqlServerAppFactory>
-{
-    private readonly SqlServerAppFactory _factory;
-    private const string Password = "Test@1234";
-    private static readonly SemaphoreSlim Gate = new(1, 1);   // the first registered account must be the Admin
-    private static bool _adminCreated;
-
-    public NavSmokeTests(SqlServerAppFactory factory) => _factory = factory;
-
-    private HttpClient NewClient() => _factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = true });
-
-    private static async Task<string> Token(HttpClient c, string url)
-    {
-        var html = await (await c.GetAsync(url)).Content.ReadAsStringAsync();
-        var m = Regex.Match(html, @"name=""__RequestVerificationToken""[^>]*value=""([^""]+)""");
-        Assert.True(m.Success, "no antiforgery token on " + url);
-        return m.Groups[1].Value;
-    }
-
-    private async Task EnsureAdminExists()
-    {
-        await Gate.WaitAsync();
-        try
-        {
-            if (_adminCreated) return;
-            await Register(NewClient(), "admin@test.local");   // first account => Admin (AccountService.RegisterAsync)
-            _adminCreated = true;
-        }
-        finally { Gate.Release(); }
-    }
-
-    private async Task Register(HttpClient c, string email)
-    {
-        var res = await c.PostAsync("/Account/Register", new FormUrlEncodedContent(new Dictionary<string, string>
-        {
-            ["Email"] = email, ["Password"] = Password, ["ConfirmPassword"] = Password, ["ArName"] = "اختبار",
-            ["__RequestVerificationToken"] = await Token(c, "/Account/Register"),
-        }));
-        Assert.Equal(HttpStatusCode.Redirect, res.StatusCode);
-    }
-
-    private async Task<HttpClient> LoginAs(string email)
-    {
-        var c = NewClient();
-        var res = await c.PostAsync("/Account/Login", new FormUrlEncodedContent(new Dictionary<string, string>
-        {
-            ["Email"] = email, ["Password"] = Password,
-            ["__RequestVerificationToken"] = await Token(c, "/Account/Login"),
-        }));
-        Assert.Equal(HttpStatusCode.Redirect, res.StatusCode);
-        return c;
-    }
-
-    private async Task<HttpClient> NewUser()
-    {
-        await EnsureAdminExists();
-        var email = $"user{Guid.NewGuid():N}@test.local";
-        await Register(NewClient(), email);
-        return await LoginAs(email);
-    }
+    public NavSmokeTests(SqlServerAppFactory factory) : base(factory) { }
 
     private static async Task<string> Home(HttpClient c) => await (await c.GetAsync("/")).Content.ReadAsStringAsync();
 

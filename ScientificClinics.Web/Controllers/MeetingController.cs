@@ -6,6 +6,7 @@ using ScientificClinics.Domain.Entities;
 using ScientificClinics.Infrastructure;
 using ScientificClinics.Web.AgoraIO.TokenBuilders;
 using ScientificClinics.Web.Models;
+using ScientificClinics.Web.Security;
 using System.Security.Claims;
 
 namespace ScientificClinics.Web.Controllers
@@ -50,17 +51,16 @@ namespace ScientificClinics.Web.Controllers
                 return StatusCode(StatusCodes.Status503ServiceUnavailable, "Video calls are not configured.");
             }
 
-            ClinicReservation clinicReservationdb = _clinicReservationService.GetById(Id);
-            if (clinicReservationdb == null)
-            {
-                return NotFound();
-
-            }
-             
             string ChanneName = GenerateUniqueChannelName();
-            //edit channel Name to ClinicReservation
-            var result =await _clinicReservationService.CreateMeeting(clinicReservationdb.Id,ChanneName);
-            if (result)
+            //edit channel Name to ClinicReservation (provider of this reservation only; checked in the service)
+            var outcome = await _clinicReservationService.CreateMeeting(Id, ChanneName, User.ToActor());
+            var denied = this.Denial(outcome);
+            if (denied != null)
+            {
+                return denied;
+            }
+            ClinicReservation clinicReservationdb = _clinicReservationService.GetById(Id);
+            if (outcome.Succeeded && clinicReservationdb != null)
             {
                 Random generator = new Random();
                 // الاحتفاظ بالأرقام فقط
@@ -94,13 +94,14 @@ namespace ScientificClinics.Web.Controllers
                 return StatusCode(StatusCodes.Status503ServiceUnavailable, "Video calls are not configured.");
             }
 
-            ClinicReservation clinicReservationdb = _clinicReservationService.GetById(Id);
-            if (clinicReservationdb == null)
+            // Only the patient or the provider of this reservation may join its room.
+            var (access, clinicReservationdb) = _clinicReservationService.GetForParticipant(Id, User.ToActor());
+            var denied = this.Denial(access);
+            if (denied != null)
             {
-                return NotFound();
-
+                return denied;
             }
-            if (clinicReservationdb.ChannelName != channel || channel==null)
+            if (clinicReservationdb!.ChannelName != channel || channel==null)
             {
                 return NotFound("Meeting Not Available ");
             }

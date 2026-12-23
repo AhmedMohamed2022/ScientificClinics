@@ -8,6 +8,7 @@ using ScientificClinics.Application.ClinicSubCategoryService;
 using ScientificClinics.Application.Dtos;
 using ScientificClinics.Domain.Entities;
 using ScientificClinics.Infrastructure;
+using ScientificClinics.Web.Security;
 using System.Linq;
 using System.Security.Claims;
 using static ScientificClinics.Application.Dtos.ClinicCategoryDto;
@@ -91,6 +92,7 @@ namespace ScientificClinics.Web.Controllers
             return View(paginatedList);
         }
         
+        [AllowAnonymous]
         public IActionResult ClinicsByCategory(int categoryId, int SubCatgoryId = 0, int pageIndex = 1, int pageSize = 5)
         {
             // إعداد الـ ViewBag
@@ -147,9 +149,13 @@ namespace ScientificClinics.Web.Controllers
         {
             if (ModelState.IsValid)  
             {
-                string userId = @User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-                clinic.userId = userId;
-                 _clinicService.Create(clinic);
+                // The owner is the signed-in user (the service takes it from the actor, not from the form).
+                var created = _clinicService.Create(clinic, User.ToActor());
+                var denied = this.Denial(created);
+                if (denied != null)
+                {
+                    return denied;
+                }
                 TempData["Success"] = "تم اضافة البيانات بنجاح";
 
                 return RedirectToAction("Get");
@@ -157,6 +163,7 @@ namespace ScientificClinics.Web.Controllers
             return View(clinic);
         }
         // GET: ClinicCategories/Details/5
+        [AllowAnonymous]
         public IActionResult  Details(int id)
         {
             ClinicDtoForShow data =  _clinicService.GetByIdForDetails(id);
@@ -175,10 +182,12 @@ namespace ScientificClinics.Web.Controllers
             {
                 return NotFound();
             }
-            ClinicDtoForUpdate data =   _clinicService.GetByIdForEdit(id);
-            if (data == null)
+            // Owner of the clinic or Admin; anyone else gets 403 (checked in the service).
+            var (access, data) = _clinicService.GetByIdForEdit(id, User.ToActor());
+            var denied = this.Denial(access);
+            if (denied != null)
             {
-                return NotFound();
+                return denied;
             }
             IEnumerable<ClinicCategoryDtoForSelect> clinicCategory =   _clinicCategoryService.GetAllForSelect();
             IEnumerable<ClinicSubCategoryDtoForSelect>ClinicSubCatgory =  _clinicSubCategoryService.GetAllForSelectByCatId(data.ClinicCategoryId);
@@ -192,11 +201,14 @@ namespace ScientificClinics.Web.Controllers
         // For more details, see http://go.microsoft.com/fwlink/?LinkId=317598.
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [Authorize]
         public IActionResult Edit(ClinicDtoForUpdate clinicDtoForUpdate)
         {
-            if (_clinicService.GetById(clinicDtoForUpdate.Id) == null)
+            // Owner of the clinic or Admin, checked before anything is shown or saved (and again inside Update).
+            var denied = this.Denial(_clinicService.CanManage(clinicDtoForUpdate.Id, User.ToActor()));
+            if (denied != null)
             {
-                return NotFound();
+                return denied;
             }
 
             IEnumerable<ClinicCategoryDtoForSelect> clinicCategory =   _clinicCategoryService.GetAllForSelect();
@@ -215,7 +227,12 @@ namespace ScientificClinics.Web.Controllers
                 {
 
                      
-                      _clinicService.Update(clinicDtoForUpdate);
+                    var updated = _clinicService.Update(clinicDtoForUpdate, User.ToActor());
+                    var refused = this.Denial(updated);
+                    if (refused != null)
+                    {
+                        return refused;
+                    }
 
                     TempData["Success"] = "تم تحديث البيانات بنجاح";
 
@@ -233,14 +250,16 @@ namespace ScientificClinics.Web.Controllers
 
         // POST: Clinic/Delete (state change: POST only; the antiforgery token is validated globally)
         [HttpPost]
+        [Authorize]
         public IActionResult Delete(int id)
         {
-            if (_clinicService.GetById(id) == null)
+            // Owner of the clinic or Admin (checked in the service).
+            var deleted = _clinicService.Delete(id, User.ToActor());
+            var denied = this.Denial(deleted);
+            if (denied != null)
             {
-                return NotFound();
+                return denied;
             }
-
-             _clinicService.Delete(id);
             TempData["Success"] = "تم حذف البيانات بنجاح";
 
             return RedirectToAction("Get");
@@ -258,14 +277,18 @@ namespace ScientificClinics.Web.Controllers
         [Authorize(Roles ="Admin")]
         public IActionResult Verified(int id)
         {
-          bool result =   _clinicService.Verified(id);
-            if (result)
+            var verified = _clinicService.Verified(id, User.ToActor());
+            var denied = this.Denial(verified);
+            if (denied != null)
+            {
+                return denied;
+            }
+            if (verified.Succeeded)
             {
                 TempData["Success"] = "تم تحديث البيانات بنجاح";
             }
             else
             {
-                // Verified() returns false when the clinic does not exist (it used to report success anyway).
                 TempData["Error"] = "عذرا فشل  تحديث البيانات  حاول مرة اخرى";
             }
 

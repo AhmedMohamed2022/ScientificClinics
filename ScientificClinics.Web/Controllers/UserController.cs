@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Identity;
 using ScientificClinics.Domain.Entities;
 using System.Data;
 using System.Security.Claims;
+using ScientificClinics.Web.Security;
 
 namespace ScientificClinics.Web.Controllers
 {
@@ -202,19 +203,24 @@ namespace ScientificClinics.Web.Controllers
         }
 
         [HttpPost]
-        public IActionResult Delete(string userId)
+        public async Task<IActionResult> Delete(string userId)
         {
             try
             {
-               bool result = _accountService.Delete(userId);
+                var outcome = await _accountService.DeleteAsync(userId, User.ToActor());
+                var denied = this.Denial(outcome);
+                if (denied != null)
+                {
+                    return denied;
+                }
 
-                if (result)
+                if (outcome.Succeeded)
                 {
                     TempData["Success"] = "تم حذف الحساب بنجاح";
                     return RedirectToAction("Index");
 
                 }
-                TempData["Error"] = "فشل فى حذف هذا الحساب";
+                TempData["Error"] = outcome.Message ?? "فشل فى حذف هذا الحساب";
                 return RedirectToAction("Index");
 
             }
