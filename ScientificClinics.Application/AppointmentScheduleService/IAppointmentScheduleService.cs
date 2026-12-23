@@ -18,7 +18,7 @@ namespace ScientificClinics.Application.AppointmentScheduleService
         void Delete(int id);
         public List<int> GetDays(int ClinicId);
         AppointmentSchedule GetByClinicID(int ClinicID, string Day);
-        public List<AppointmentSchedule> GetByClinicID(int ClincId);
+        public List<AppointmentSchedule> GetByClinicID(int ClinicId);
 
      }
 }

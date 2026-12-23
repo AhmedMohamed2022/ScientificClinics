@@ -1,15 +1,20 @@
 ﻿@using Microsoft.AspNetCore.Identity
 @using ScientificClinics.Domain.Entities;
 @using ScientificClinics.Application.ClinicReservationService;
-@inject SignInManager<ApplicationUser> _signInManager ;
- @inject IclinicReservationService ClinicReservationService
+@inject IclinicReservationService ClinicReservationService
 @{
-    int newReservationsCount = 0;
-    if (User.Identity.IsAuthenticated)
-    {
-     var userId = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+    bool isSignedIn = User.Identity?.IsAuthenticated == true;
+    bool isAdmin = isSignedIn && User.IsInRole("Admin");
 
-        newReservationsCount = ClinicReservationService.GetNewReservation(userId);
+    // Pending booking requests on MY clinics (the badge on "الحجوزات على عياداتى"). Admins do not own clinics.
+    int newReservationsCount = 0;
+    if (isSignedIn && !isAdmin)
+    {
+        var userId = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
+        if (userId != null)
+        {
+            newReservationsCount = ClinicReservationService.GetNewReservation(userId);
+        }
     }
 }
 <!DOCTYPE html>
@@ -51,7 +56,11 @@
                             الرئيسية
                         </a>
                     </li>
-                    @if (User.IsInRole("Admin"))
+                    @if (!isSignedIn)
+                    {
+                        // Anonymous visitors: browse only (the home page lists the categories). The login button is in _LoginPartial.
+                    }
+                    else if (isAdmin)
                     {
                         <li>
                             <a asp-controller="ClinicCategory" asp-action="Index"
@@ -65,7 +74,7 @@
                             <a asp-controller="Clinic" asp-action="Index" class="block py-2 px-3 text-gray-900 rounded hover:bg-gray-100 md:hover:bg-transparent md:hover:text-teal-700 md:p-0 dark:text-white md:dark:hover:text-blue-500 dark:hover:bg-gray-700 dark:hover:text-white md:dark:hover:bg-transparent dark:border-gray-700">العيادات العلمية</a>
                         </li>
                         <li>
-                            <a asp-controller="ClinicReservation" asp-action="Index" class="block py-2 px-3 text-gray-900 rounded hover:bg-gray-100 md:hover:bg-transparent md:hover:text-teal-700 md:p-0 dark:text-white md:dark:hover:text-teal-500 dark:hover:bg-gray-700 dark:hover:text-white md:dark:hover:bg-transparent dark:border-gray-700">الحجوزات</a>
+                            <a asp-controller="ClinicReservation" asp-action="Index" class="block py-2 px-3 text-gray-900 rounded hover:bg-gray-100 md:hover:bg-transparent md:hover:text-teal-700 md:p-0 dark:text-white md:dark:hover:text-blue-500 dark:hover:bg-gray-700 dark:hover:text-white md:dark:hover:bg-transparent dark:border-gray-700">الحجوزات</a>
                         </li>
                     }
                     else
@@ -74,20 +83,20 @@
                             <a asp-controller="Clinic" asp-action="Get" class="block py-2 px-3 text-gray-900 rounded hover:bg-gray-100 md:hover:bg-transparent md:hover:text-teal-700 md:p-0 dark:text-white md:dark:hover:text-blue-500 dark:hover:bg-gray-700 dark:hover:text-white md:dark:hover:bg-transparent dark:border-gray-700">عياداتى</a>
                         </li>
                         <li>
-                            <a asp-controller="ClinicReservation" asp-action="Get" class="block py-2 px-3 text-gray-900 rounded hover:bg-gray-100 md:hover:bg-transparent md:hover:text-teal-700 md:p-0 dark:text-white md:dark:hover:text-teal-500 dark:hover:bg-gray-700 dark:hover:text-white md:dark:hover:bg-transparent dark:border-gray-700">
+                            <a asp-controller="ClinicReservation" asp-action="BookingsOnMyClinics" class="block py-2 px-3 text-gray-900 rounded hover:bg-gray-100 md:hover:bg-transparent md:hover:text-teal-700 md:p-0 dark:text-white md:dark:hover:text-blue-500 dark:hover:bg-gray-700 dark:hover:text-white md:dark:hover:bg-transparent dark:border-gray-700">
                                 @if (newReservationsCount > 0)
                                 {
                                     <span class="inline-flex items-center justify-center w-4 h-4 ms-2 text-xs font-semibold text-white-800 bg-red-200 rounded-full">
                                         @newReservationsCount
                                     </span>
                                 }
-                                حجوزاتى
+                                الحجوزات على عياداتى
                             </a>
                         </li>
+                        <li>
+                            <a asp-controller="ClinicReservation" asp-action="MyBookings" class="block py-2 px-3 text-gray-900 rounded hover:bg-gray-100 md:hover:bg-transparent md:hover:text-teal-700 md:p-0 dark:text-white md:dark:hover:text-blue-500 dark:hover:bg-gray-700 dark:hover:text-white md:dark:hover:bg-transparent dark:border-gray-700">حجوزاتى</a>
+                        </li>
                     }
-                     
-                   
- 
                 </ul>
 
             </div>
@@ -96,6 +105,8 @@
   
    
 
+    <partial name="_ConfirmPostModal" />
+
     <div class="container-fluid">
         <main role="main" class="pb-3">
             @RenderBody()
@@ -103,7 +114,7 @@
     </div>
     <footer class="bg-gray-900 text-gray-200">
         <div class="container mx-auto px-4 py-10">
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
                 <!-- Logo and Description -->
                 <div>
                    
@@ -111,17 +122,6 @@
                     <p class="text-gray-400 text-sm mt-4">
                         منصة "أُريد" هي مؤسسة غير ربحية يمكن التسجيل فيها مجاناً لتحقيق أهداف علمية مُتعددة الأوجه، وقد تم إنشاؤها من قبل عدد من الباحثين والخبراء من المهتمين بشؤون تطوير قدرات وطاقات وإمكانات البحث العلمي.
                     </p>
-                </div>
-
-                <!-- Company Links -->
-                <div>
-                    <h2 class="text-xl font-semibold text-white border-b-2 border-teal-500 pb-2 mb-4">شركة</h2>
-                    <ul class="space-y-3 text-gray-400">
-                        <li><a href="#" class="hover:text-teal-400">من نحن ؟</a></li>
-                        <li><a href="#" class="hover:text-teal-400">السياسات والأحكام</a></li>
-                        <li><a href="#" class="hover:text-teal-400">الخصوصية</a></li>
-                        <li><a href="#" class="hover:text-teal-400">تواصل معنا</a></li>
-                    </ul>
                 </div>
 
                 <!-- Social Media Links -->
@@ -196,6 +196,7 @@
     <script src="~/lib/bootstrap/dist/js/bootstrap.js"></script>
     <script src="~/lib/bootstrap/dist/js/bootstrap.min.js"></script>
     <script src="~/js/site.js" asp-append-version="true"></script>
+    <script src="~/js/confirm-post.js" asp-append-version="true"></script>
 
 
     @await RenderSectionAsync("Scripts", required: false)

@@ -32,6 +32,10 @@ namespace ScientificClinics.Web.Controllers
         public  IActionResult  GetByMainCategoryId(int MainCatId, int pageIndex = 1,int pageSize = 5)
         {
             ViewBag.MainCatgory =  _clinicCategoryService.GetByIdForDetails(MainCatId);
+            if (ViewBag.MainCatgory == null)
+            {
+                return NotFound();
+            }
             var query =  _ClinicSubCategoryService.GetAll(P=>P.ClinicCategoryId == MainCatId && P.IsDeleted==false).
                 Select(p => new ClinicSubCategoryDtoForShow()
                 {
@@ -77,11 +81,11 @@ namespace ScientificClinics.Web.Controllers
         }
         public IActionResult Edit(int id)
         {
-            if (id == null)
+            ClinicSubCategoryDtoForUpdate data =   _ClinicSubCategoryService.GetByIdForEdit(id);
+            if (data == null)
             {
                 return NotFound();
             }
-            ClinicSubCategoryDtoForUpdate data =   _ClinicSubCategoryService.GetByIdForEdit(id);
 
             return View(data);
         }
@@ -112,23 +116,25 @@ namespace ScientificClinics.Web.Controllers
         }
         public IActionResult Details(int id)
         {
-            if (id == null)
+            ClinicSubCategoryDtoForShow data =   _ClinicSubCategoryService.GetByIdForDetails(id);
+            if (data == null)
             {
                 return NotFound();
             }
-            ClinicSubCategoryDtoForShow data =   _ClinicSubCategoryService.GetByIdForDetails(id);
 
             return View(data);
         }
 
+        // POST: ClinicSubCategory/Delete (state change: POST only)
+        [HttpPost]
         public IActionResult Delete(int id)
         {
-            if (id == 0)
+            ClinicSubCategory clinicSubCategory=   _ClinicSubCategoryService.GetById(id);
+            if (clinicSubCategory == null)
             {
                 return NotFound();
             }
 
-         ClinicSubCategory clinicSubCategory=   _ClinicSubCategoryService.GetById(id);
               _ClinicSubCategoryService.Delete(id);
             TempData["Success"] = "تم حذف البيانات بنجاح";
 

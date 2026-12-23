@@ -118,11 +118,13 @@
                                                 @if (item.ClinicReservationStatus == "Pending")
                                                 {
                                                     <li>
-                                                        <a asp-controller="ClinicReservation" asp-action="Cancel2" asp-route-Id="@item.Id" class="block px-4 py-2 hover:bg-gray-100 dark:hover:bg-gray-600 dark:hover:text-white" >
+                                                        <button type="button" data-modal-target="confirm-post-modal" data-modal-toggle="confirm-post-modal"
+   data-confirm-post="@Url.Action("Cancel2", "ClinicReservation")" data-confirm-fields="Id=@item.Id"
+   data-confirm-message="هل انت متأكد من الغاء هذا الحجز ؟" class="block px-4 py-2 hover:bg-gray-100 dark:hover:bg-gray-600 dark:hover:text-white w-full text-right">
                                                             <i class="fa-solid fa-xmark text-red-600"></i>   الغاء الحجز
 
 
-                                                        </a>
+                                                        </button>
 
 
                                                     </li>

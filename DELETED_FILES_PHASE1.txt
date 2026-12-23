@@ -1,0 +1,22 @@
+Phase 1 - files removed from the tree (relative to the repo root)
+
+ScientificClinics.Web/Controllers/DeshboardController.cs
+ScientificClinics.Web/ScaffoldingReadMe.txt
+ScientificClinics.Web/Views/AppointemetShe/Edit.cshtml
+ScientificClinics.Web/Views/AppointemetShe/Get.cshtml
+ScientificClinics.Web/Views/AppointemetShe/Index.cshtml
+ScientificClinics.Web/Views/AppointemetShe/create.cshtml
+ScientificClinics.Web/Views/ClinicReservation/Client.cshtml
+ScientificClinics.Web/Views/ClinicReservation/Researcher.cshtml
+ScientificClinics.Web/Views/ClinicReservation/Room.cshtml
+ScientificClinics.Web/Views/ClinicSubCategory/Index.cshtml
+ScientificClinics.Web/Views/Deshboard/Index.cshtml
+ScientificClinics.Web/Views/Deshboard/qpill1rc.rwa~
+ScientificClinics.Web/Views/Deshboard/test.cshtml
+ScientificClinics.Web/Views/Meeting/Index.cshtml
+package-lock.json
+package.json
+
+NOT deleted on disk, but stop tracking them in git (D9; *.user is already in .gitignore):
+  git rm --cached ScientificClinics.Web/ScientificClinics.Web.csproj.user
+  git rm --cached ScientificClinics.Web/Properties/PublishProfiles/FolderProfile.pubxml.user

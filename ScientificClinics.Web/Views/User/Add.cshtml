@@ -10,7 +10,7 @@
             <h1 class="text-xl font-bold leading-tight tracking-tight text-gray-900 md:text-2xl dark:text-white">
                 انشاء حساب جديد
             </h1>
-            <form action="Add" method="post" class="space-y-4 md:space-y-6">
+            <form asp-action="Add" asp-controller="User" method="post" class="space-y-4 md:space-y-6">
                 <div asp-validation-summary="All" class="text-red-500" role="alert"></div>
 
                 <div>

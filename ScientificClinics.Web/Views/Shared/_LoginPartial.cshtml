@@ -4,11 +4,10 @@
 @inject UserManager<ApplicationUser> userManager;
 
 @{
-    var id = @User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-    var CurrentUser = await userManager.FindByIdAsync(id);
+    // Look the user up only when somebody is signed in (anonymous visitors have no id to look up).
+    var id = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+    ApplicationUser? CurrentUser = id == null ? null : await userManager.FindByIdAsync(id);
     var imageUrl = (StaticUrls.ImageBaseUrl + "users/" + CurrentUser?.ProfileImage);
-
-
 }
 @inject SignInManager<ApplicationUser> _SignInManager
 @inject UserManager<ApplicationUser> UserManager
@@ -33,7 +32,7 @@
                 </li>
                
                 <li>
-                <form asp-action="Logout" asp-controller="Account">
+                <form asp-action="Logout" asp-controller="Account" method="post">
                     <button type="submit" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 dark:hover:bg-gray-600 dark:text-gray-200 dark:hover:text-white">تسجيل خروج</button>
                     </form>
                  </li>

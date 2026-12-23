@@ -5,6 +5,7 @@
 }
 
 <button id="join-btn">Join Stream</button>
+@Html.AntiForgeryToken()
 
 
 <div id="stream-wrapper">
@@ -280,7 +281,8 @@
         function StoreHostUser(UId,channel) {
             $.ajax({
                 url: `/Meeting/GetHostUser?UId=${UId}&channel=${channel}`,
-                type: 'GET',
+                type: 'POST',
+                headers: { 'RequestVerificationToken': $('input[name="__RequestVerificationToken"]').val() },
                 data: {},
                 success: function (data) {
                     if (data != null) {
@@ -304,7 +306,8 @@
         function KickAllUsers(UId, channel) {
             $.ajax({
                 url: `/Meeting/EndUser?UId=${UId}&channel=${channel}`,
-                type: 'GET',
+                type: 'POST',
+                headers: { 'RequestVerificationToken': $('input[name="__RequestVerificationToken"]').val() },
                 data: {},
                 success: function (data) {
                     if (data && data.hostUser) {

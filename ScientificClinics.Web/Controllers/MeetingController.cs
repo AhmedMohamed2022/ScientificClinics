@@ -59,7 +59,7 @@ namespace ScientificClinics.Web.Controllers
              
             string ChanneName = GenerateUniqueChannelName();
             //edit channel Name to ClinicReservation
-            var result =await _clinicReservationService.CreateMetting(clinicReservationdb.Id,ChanneName);
+            var result =await _clinicReservationService.CreateMeeting(clinicReservationdb.Id,ChanneName);
             if (result)
             {
                 Random generator = new Random();
@@ -133,6 +133,7 @@ namespace ScientificClinics.Web.Controllers
         
 
 
+        [HttpPost]
         public IActionResult GetHostUser(string UId, string channel)
         {
 
@@ -174,6 +175,7 @@ namespace ScientificClinics.Web.Controllers
             return Json(new { HostUser, delay });
         }
 
+        [HttpPost]
         public IActionResult EndUser(string UId, string channel)
         {
 

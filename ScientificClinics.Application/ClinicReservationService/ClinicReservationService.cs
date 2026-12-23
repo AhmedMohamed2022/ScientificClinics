@@ -94,7 +94,7 @@ namespace ScientificClinics.Application.ClinicReservationService
                     {
                         
                       ClinicReservation clinicReservationdb=  getReservation(Reservation.Id);
-                        string Link = "https://sclinic.arid.my/ClinicReservation/Get";
+                        string Link = "https://sclinic.arid.my/ClinicReservation/BookingsOnMyClinics";
                        var result = await  _emailService.NewReservation(clinicReservationdb.Clinic.ApplicationUser.Email, clinicReservationdb.PatientUser.ArName, clinicReservationdb.Clinic.Name,clinicReservationdb.AppointmentDate.ToString("dd-MM-yyyy"),clinicReservationdb.startTime.ToString(),clinicReservationdb.endTime.ToString(),clinicReservationdb.ConsultationTimeinMinutes,Link);
                         if(result== "Failed")
                         {
@@ -235,7 +235,7 @@ namespace ScientificClinics.Application.ClinicReservationService
             }
         }
 
-        public async Task<bool> CreateMetting(int Id, string Link)
+        public async Task<bool> CreateMeeting(int Id, string Link)
         {
             try
             {
@@ -249,7 +249,7 @@ namespace ScientificClinics.Application.ClinicReservationService
                     // The meeting is saved at this point. A notification failure must never block or undo it.
                     try
                     {
-                        string Link1 = "https://sclinic.arid.my/ClinicReservation/Get";
+                        string Link1 = "https://sclinic.arid.my/ClinicReservation/MyBookings";
                         string Result = await _emailService.SendEmailTo(Reservation.PatientUser.Email, "ResearcherMsg.html", Reservation.PatientUser.ArName, Reservation.AppointmentDate,
                             Reservation.startTime.ToString(), Reservation.endTime.ToString(), Link, Link1);
                         if (Result != "Success")
@@ -269,7 +269,7 @@ namespace ScientificClinics.Application.ClinicReservationService
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "CreateMetting failed for reservation {ReservationId}.", Id);
+                _logger.LogError(ex, "CreateMeeting failed for reservation {ReservationId}.", Id);
                 return false;
 
             }
@@ -347,15 +347,6 @@ namespace ScientificClinics.Application.ClinicReservationService
             return _dbContext.clinicReservation.FirstOrDefault(R => R.startTime == start && R.endTime == end );
         }
        
-        public bool IsResearcher(string userId)
-        {
-           var result = _dbContext.clinicReservation.Include(C => C.Clinic)
-                .Where(c => c.Clinic.ApplicationUserId == userId)
-                .Count();
-
-             return (result == 0 ? false : true);
-        }
-
         public async Task<bool> FinishService(int id)
         {
             // Start a database transaction

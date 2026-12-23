@@ -62,6 +62,12 @@ namespace ScientificClinics.Web.Controllers
         }
         public IActionResult Get(int pageIndex=1 , int pageSize = 5)
         {
+            // Admins do not own clinics: they manage every clinic from the Index page.
+            if (User.IsInRole("Admin"))
+            {
+                return RedirectToAction(nameof(Index));
+            }
+
             string userId = @User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
 
             var query = (from q in _context.tblClinic
@@ -153,11 +159,11 @@ namespace ScientificClinics.Web.Controllers
         // GET: ClinicCategories/Details/5
         public IActionResult  Details(int id)
         {
-            if (id == null)
+            ClinicDtoForShow data =  _clinicService.GetByIdForDetails(id);
+            if (data == null)
             {
                 return NotFound();
             }
-            ClinicDtoForShow data =  _clinicService.GetByIdForDetails(id);
 
             return View(data);
         }
@@ -170,6 +176,10 @@ namespace ScientificClinics.Web.Controllers
                 return NotFound();
             }
             ClinicDtoForUpdate data =   _clinicService.GetByIdForEdit(id);
+            if (data == null)
+            {
+                return NotFound();
+            }
             IEnumerable<ClinicCategoryDtoForSelect> clinicCategory =   _clinicCategoryService.GetAllForSelect();
             IEnumerable<ClinicSubCategoryDtoForSelect>ClinicSubCatgory =  _clinicSubCategoryService.GetAllForSelectByCatId(data.ClinicCategoryId);
             ViewData["clinicCategoryLst"] = new SelectList(clinicCategory, "Id", "Name");
@@ -184,6 +194,11 @@ namespace ScientificClinics.Web.Controllers
         [ValidateAntiForgeryToken]
         public IActionResult Edit(ClinicDtoForUpdate clinicDtoForUpdate)
         {
+            if (_clinicService.GetById(clinicDtoForUpdate.Id) == null)
+            {
+                return NotFound();
+            }
+
             IEnumerable<ClinicCategoryDtoForSelect> clinicCategory =   _clinicCategoryService.GetAllForSelect();
 
             ViewData["clinicCategoryLst"] = new SelectList(clinicCategory, "Id", "Name");
@@ -216,10 +231,11 @@ namespace ScientificClinics.Web.Controllers
             return View(clinicDtoForUpdate);
         }
 
-        // GET: ClinicCategories/Delete/5
+        // POST: Clinic/Delete (state change: POST only; the antiforgery token is validated globally)
+        [HttpPost]
         public IActionResult Delete(int id)
         {
-            if (id == 0)
+            if (_clinicService.GetById(id) == null)
             {
                 return NotFound();
             }
@@ -238,12 +254,20 @@ namespace ScientificClinics.Web.Controllers
 
         }
 
-        [HttpGet]
+        [HttpPost]
         [Authorize(Roles ="Admin")]
         public IActionResult Verified(int id)
         {
           bool result =   _clinicService.Verified(id);
-            TempData["Success"] = "تم تحديث البيانات بنجاح";
+            if (result)
+            {
+                TempData["Success"] = "تم تحديث البيانات بنجاح";
+            }
+            else
+            {
+                // Verified() returns false when the clinic does not exist (it used to report success anyway).
+                TempData["Error"] = "عذرا فشل  تحديث البيانات  حاول مرة اخرى";
+            }
 
             return RedirectToAction(nameof(Index));
         }

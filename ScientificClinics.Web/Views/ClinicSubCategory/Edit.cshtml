@@ -47,7 +47,7 @@
                 <button class="hover:shadow-form rounded-md bg-teal-500 py-3 px-8 text-center text-base font-semibold text-white outline-none">
                     حفظ التغييرات
                 </button>
-                <a class="hover:shadow-form rounded-md bg-gray-500 py-3 px-8 text-center text-base font-semibold text-white outline-none" href="@Url.Action("Index", new { pageIndex = 1 })">
+                <a class="hover:shadow-form rounded-md bg-gray-500 py-3 px-8 text-center text-base font-semibold text-white outline-none" href="@Url.Action("GetByMainCategoryId", new { MainCatId = Model.mainCategoryId })">
                     العودة الى القائمة الرئيسية
                 </a>
             </div>

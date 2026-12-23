@@ -77,7 +77,7 @@ namespace ScientificClinics.Application.Dtos
             public string Researcher { set; get; }
             public string ResearcherEmail { set; get; }
             public string ResearcherPhone { set; get; }
-            public CreateMetting createMetting { get; set; }
+            public CreateMeeting createMeeting { get; set; }
             public int Rating { get; set; }
             public string Note { get; set; }
             public bool Rated { get; set; }
@@ -94,7 +94,7 @@ namespace ScientificClinics.Application.Dtos
             public string Date { get; set; }
         }
 
-        public class CreateMetting
+        public class CreateMeeting
         {
             [Required]
             public int Id { get; set; }

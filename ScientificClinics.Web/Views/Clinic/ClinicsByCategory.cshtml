@@ -43,7 +43,7 @@
                         <img class="h-48 w-full object-cover md:h-full md:w-48" src="@((string.IsNullOrEmpty(item.ImageUrl) ? imageUrlEmpty : $"{StaticUrls.ImageBaseUrl}clinic/{item.ImageUrl}") )" alt="Cateagory image">
                     </div>
                     <div class="p-8">
-                        <a href="#" class="block mt-1 text-lg leading-tight font-medium text-black hover:underline">@item.Name</a>
+                        <a asp-controller="Clinic" asp-action="Details" asp-route-id="@item.Id" class="block mt-1 text-lg leading-tight font-medium text-black hover:underline">@item.Name</a>
                         <div class="uppercase tracking-wide text-sm text-indigo-500 font-semibold"> @item.ClinicSubCategoryName</div>
 
                         <p class="mt-2 mb-3 text-slate-500 mb-3">@item.Description</p>
@@ -70,7 +70,7 @@
                             }
 
                         </div>
-                        <a asp-controller="ClinicReservation" asp-action="Create" asp-route-ClincId="@item.Id" class="bg-teal-500 mt-2 hover:bg-teal-700 text-white font-bold py-2 px-4 rounded">
+                        <a asp-controller="ClinicReservation" asp-action="Create" asp-route-ClinicId="@item.Id" class="bg-teal-500 mt-2 hover:bg-teal-700 text-white font-bold py-2 px-4 rounded">
                             حجز الأن
                         </a>
 

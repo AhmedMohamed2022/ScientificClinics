@@ -63,22 +63,22 @@ namespace ScientificClinics.Web.Controllers
         // GET: ClinicCategories/Details/5
         public IActionResult Details(int id)
         {
-            if (id == 0)
+            ClinicCategoryDtoForShow data =  _clinicCategoryService.GetByIdForDetails(id);
+            if (data == null)
             {
                 return NotFound();
             }
-            ClinicCategoryDtoForShow data =  _clinicCategoryService.GetByIdForDetails(id);
 
             return View(data);
         }
         // GET: ClinicCategories/Edit/5
         public IActionResult Edit(int id)
         {
-            if (id == 0)
+            ClinicCategoryDtoForUpdate data =  _clinicCategoryService.GetByIdForEdit(id);
+            if (data == null)
             {
                 return NotFound();
             }
-            ClinicCategoryDtoForUpdate data =  _clinicCategoryService.GetByIdForEdit(id);
 
             return View(data);
         }
@@ -96,6 +96,10 @@ namespace ScientificClinics.Web.Controllers
                
                     ClinicCategory existedClinicCategory =
                         _context.tblClinicCategory.Where(c => c.Id == clinicCategoryDtoForUpdate.Id).FirstOrDefault();
+                if (existedClinicCategory == null)
+                {
+                    return NotFound();
+                }
 
                 string imageUrl = existedClinicCategory.ImageUrl;
                 if (clinicCategoryDtoForUpdate.ImageFile != null)
@@ -119,10 +123,11 @@ namespace ScientificClinics.Web.Controllers
             return View(clinicCategoryDtoForUpdate);
         }
 
-        // GET: ClinicCategories/Delete/5
+        // POST: ClinicCategory/Delete (state change: POST only)
+        [HttpPost]
         public IActionResult Delete(int id)
         {
-            if (id == 0)
+            if (_clinicCategoryService.GetByIdForDetails(id) == null)
             {
                 return NotFound();
             }

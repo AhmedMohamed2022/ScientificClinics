@@ -76,21 +76,21 @@ namespace ScientificClinics.Application.AppointmentScheduleService
             
         }
 
-        public AppointmentSchedule GetByClinicID(int ClincId, string Day)
+        public AppointmentSchedule GetByClinicID(int ClinicId, string Day)
         {
             int? indexOfDay = ConstentData.DayOfWeeks.FirstOrDefault(D => D.name == Day)?.id;
             AppointmentSchedule appointmentSchedule =
-                _dbContext.appointmentSchedules.FirstOrDefault(A => A.ClinicId == ClincId && A.day == indexOfDay);
+                _dbContext.appointmentSchedules.FirstOrDefault(A => A.ClinicId == ClinicId && A.day == indexOfDay);
 
             return appointmentSchedule;       
 
 
         }
-        public List<AppointmentSchedule> GetByClinicID(int ClincId)
+        public List<AppointmentSchedule> GetByClinicID(int ClinicId)
 
         {
             List<AppointmentSchedule> appointmentSchedule =
-                _dbContext.appointmentSchedules.Where(A => A.ClinicId == ClincId ).ToList();
+                _dbContext.appointmentSchedules.Where(A => A.ClinicId == ClinicId ).ToList();
 
             return appointmentSchedule;
 

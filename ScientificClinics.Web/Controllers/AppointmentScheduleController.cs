@@ -7,10 +7,10 @@ using static ScientificClinics.Application.Dtos.AppointmentScheduleDto;
 
 namespace ScientificClinics.Web.Controllers
 {
-    public class AppointemetSheController : Controller
+    public class AppointmentScheduleController : Controller
     {
         IAppointmentScheduleService _AppointmentScheduleService;
-        public AppointemetSheController(IAppointmentScheduleService appointmentScheduleService) {
+        public AppointmentScheduleController(IAppointmentScheduleService appointmentScheduleService) {
             _AppointmentScheduleService = appointmentScheduleService;
         }
         
@@ -32,7 +32,7 @@ namespace ScientificClinics.Web.Controllers
             return View(schedules);
         }
         [HttpGet]
-        public IActionResult create(int ClinicId)
+        public IActionResult Create(int ClinicId)
         {
             ViewBag.ClinicId = ClinicId;
 
@@ -40,7 +40,7 @@ namespace ScientificClinics.Web.Controllers
             return View();
         }
         [HttpPost]
-        public IActionResult create(AppointmentScheduleForAddDto schedule)
+        public IActionResult Create(AppointmentScheduleForAddDto schedule)
         {
             try
             {
@@ -92,15 +92,16 @@ namespace ScientificClinics.Web.Controllers
             return View(schedule);
         }
 
+        // POST: AppointmentSchedule/Delete (state change: POST only)
+        [HttpPost]
         public IActionResult Delete(int id)
         {
-            if (id == 0)
+           AppointmentSchedule  appointmentSchedule = _AppointmentScheduleService.GetById(id);
+            if (appointmentSchedule == null)
             {
                 return NotFound();
             }
-           AppointmentSchedule  appointmentSchedule = _AppointmentScheduleService.GetById(id);
 
-           
              _AppointmentScheduleService.Delete(id);
             TempData["Success"] = "تم حذف البيانات بنجاح";
 

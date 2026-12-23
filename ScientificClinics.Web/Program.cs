@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using ScientificClinics.Infrastructure;
@@ -20,9 +21,26 @@ builder.Services.AddDbContext<ApplicationDbContext>(o =>
 });
 
 
-builder.Services.AddIdentity<ApplicationUser, IdentityRole>(
-               options => options.SignIn.RequireConfirmedAccount = false)
+builder.Services.AddIdentity<ApplicationUser, IdentityRole>(options =>
+               {
+                   options.SignIn.RequireConfirmedAccount = false;
+
+                   // Lockout is ON: 5 wrong passwords lock the account for 5 minutes.
+                   // AccountController.Login calls CheckPasswordSignInAsync(lockoutOnFailure: true).
+                   options.Lockout.AllowedForNewUsers = true;
+                   options.Lockout.MaxFailedAccessAttempts = 5;
+                   options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(5);
+               })
                .AddEntityFrameworkStores<ApplicationDbContext>();
+
+// Where the cookie middleware sends people. AccessDenied used to be missing (404) for a signed-in user
+// who opened a page they are not allowed to see; it now has a real page.
+builder.Services.ConfigureApplicationCookie(options =>
+{
+    options.LoginPath = "/Account/Login";
+    options.AccessDeniedPath = "/Account/AccessDenied";
+    options.ReturnUrlParameter = "ReturnUrl";
+});
 
 builder.Services.AddCors(options =>
 {
@@ -43,7 +61,12 @@ builder.Services.AddApiDependencies();
 builder.Services.Configure<EmailSettings>(builder.Configuration.GetSection(EmailSettings.SectionName));
 builder.Services.Configure<AgoraOptions>(builder.Configuration.GetSection(AgoraOptions.SectionName));
 // Add services to the container.
-builder.Services.AddControllersWithViews();
+// AutoValidateAntiforgeryToken: every POST/PUT/PATCH/DELETE must carry a valid antiforgery token.
+// Forms must therefore use asp-action (which emits the token); a plain <form action="..."> does not.
+builder.Services.AddControllersWithViews(options =>
+{
+    options.Filters.Add(new AutoValidateAntiforgeryTokenAttribute());
+});
 // Configure JWT Authentication
 var jwtSettings = builder.Configuration.GetSection("JwtSettings");
 //builder.Services.AddAuthentication(options =>
@@ -93,3 +116,6 @@ app.MapControllerRoute(
 
  
 app.Run();
+
+// Lets ScientificClinics.Tests use WebApplicationFactory<Program> (top-level statements make Program internal).
+public partial class Program { }

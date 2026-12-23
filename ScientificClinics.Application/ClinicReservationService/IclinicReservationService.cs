@@ -28,13 +28,12 @@ namespace ScientificClinics.Application.ClinicReservationService
         public bool IsReserved(TimeOnly start, TimeOnly end);
         public string FormatTime(TimeSpan time);
         public void PatientReview(int Id, int Rating, string Review);
-        public bool IsResearcher(string userId);
          public Task<(bool Successed , string[] Errors)> Cancel(int Id);
         public Task<bool> AddComplaintByProvider(int Id, string Complaint);
         public Task<bool> AddComplaintByClient(int Id, string Complaint);
         public Task<bool> Approved(int Id, bool Approved);
         public int GetNewReservation(string userId);
-         public Task<bool> CreateMetting(int Id, string MeetingLink);
+         public Task<bool> CreateMeeting(int Id, string MeetingLink);
         public int CalcMiSeconds(DateTime Appointmenttime);
         public ClinicReservation getReservation(int Id);
         public bool LeaveMeeting(int id, int TakenTime);

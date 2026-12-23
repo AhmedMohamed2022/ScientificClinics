@@ -27,10 +27,6 @@ namespace ScientificClinics.Web.Controllers
             _accountService = accountService;
             _applicationDb = dbContext;
          }
-        public IActionResult Index()
-        {
-            return View();
-        }
         [HttpGet]
         public IActionResult Register()
         {
@@ -79,123 +75,81 @@ namespace ScientificClinics.Web.Controllers
         }
 
         [HttpGet]
-        public IActionResult Login(string? ReturnUrl)
+        public IActionResult Login(string? returnUrl = null)
         {
-            Account.loginModel loginModel = new Account.loginModel()
+            // The ReturnUrl added by the cookie middleware must reach the form (it used to be dropped),
+            // and only local URLs are accepted.
+            var model = new Account.loginModel
             {
-                ReturnUrl = ReturnUrl
+                ReturnUrl = Url.IsLocalUrl(returnUrl) ? returnUrl : null
             };
-            return View();
+            return View(model);
         }
 
-        //public async Task OnGetAsync(string returnUrl = null, string dal = null)
-        //{
-        //    if (!string.IsNullOrEmpty(ErrorMessage))
-        //    {
-        //        ModelState.AddModelError(string.Empty, ErrorMessage);
-        //    }
-
-        //    returnUrl ??= Url.Content("~/");
-
-        //    // Clear the existing external cookie to ensure a clean login process
-        //    await HttpContext.SignOutAsync(IdentityConstants.ExternalScheme);
-
-        //    ExternalLogins = (await _signInManager.GetExternalAuthenticationSchemesAsync()).ToList();
-
-        //    // Check for DAL and handle automatic login
-        //    if (!string.IsNullOrEmpty(dal))
-        //    {
-        //        var result = await HandleDirectAccessLoginAsync(dal);
-        //        if (result)
-        //        {
-        //            // Redirect to the specified return URL or default to the home page
-        //            ReturnUrl = returnUrl;
-        //            Response.Redirect(returnUrl);
-        //        }
-        //        else
-        //        {
-        //            // Optionally handle invalid DAL cases (e.g., show an error message)
-        //            ModelState.AddModelError(string.Empty, "Invalid direct access link.");
-        //        }
-        //    }
-        //    ReturnUrl = returnUrl;
-        //}
-
-        //private async Task<bool> HandleDirectAccessLoginAsync(string dal)
-        //{
-        //    var applicationUser = await _userManager.Users.SingleOrDefaultAsync(m => m.DAL == dal && m.DALEnabled == true);
-
-        //    if (applicationUser == null)
-        //    {
-        //        return false;
-        //    }
-
-        //    await _signInManager.SignInAsync(applicationUser, isPersistent: true);
-        //    return true;
-        //}
         [HttpPost]
         public async Task<IActionResult> Login(Account.loginModel loginModel)
         {
-            if (ModelState.IsValid)
+            // Never trust the posted ReturnUrl. ModelState is cleared for it because the hidden input
+            // renders from ModelState (the attempted value) before it renders from the model.
+            if (!Url.IsLocalUrl(loginModel.ReturnUrl))
             {
-                try
-                {
-                    ApplicationUser userdb = _accountService.GetByEmail(loginModel.Email);
-                    if (userdb != null)
-                    {
-                        var vaild = await _userManager.CheckPasswordAsync(userdb, loginModel.Password);
-                        if (vaild)
-                        {
-                            var result1 = await _signInManager.PasswordSignInAsync(userdb, loginModel.Password, loginModel.isRemmber, false);
-                            if (result1.Succeeded)
-                            {
-
-
-                                var isAdmin = await _userManager.IsInRoleAsync(userdb, "Admin");
-                                //var isSingIn = _signInManager.IsSignedIn(User);
-                                List<Claim> Claims = new List<Claim>();
-                                Claims.Add(new Claim("Name", userdb.ArName));
-                                Claims.Add(new Claim("image", userdb.ProfileImage));
-                                Claims.Add(new Claim(ClaimTypes.Role, isAdmin ? "Admin" : "User"));
-                                await _signInManager.SignInWithClaimsAsync(userdb, loginModel.isRemmber, Claims);
-
-                                TempData["Success"] = "تم تسجيل دخولك  بنجاح";
-
-
-                            
-                                if (!string.IsNullOrEmpty(loginModel.ReturnUrl))
-                                {
-                                    return Redirect(loginModel.ReturnUrl);
-                                }
-                                return RedirectToAction("Index", "Home");
-
-
-                            }
-
-
-
-
-                        }
-
-                        }
-                    
-
-                }
-                catch (Exception ex)
-                {
-                    TempData["Error"] = "عذرا فشل  تسجيل دخولك  حاول مرة اخرى";
-
-                    return View("Error");
-                }
-
-
+                loginModel.ReturnUrl = null;
+                ModelState.Remove(nameof(loginModel.ReturnUrl));
             }
+
+            if (!ModelState.IsValid)
+            {
+                return View(loginModel);
+            }
+
+            ApplicationUser? userdb = _accountService.GetByEmail(loginModel.Email);
+            if (userdb != null)
+            {
+                // Checks the password and applies lockout (counts failures, locks after 5) but does NOT sign in.
+                var check = await _signInManager.CheckPasswordSignInAsync(userdb, loginModel.Password, lockoutOnFailure: true);
+                if (check.Succeeded)
+                {
+                    // Exactly one sign-in. The role claims come from Identity's claims factory.
+                    var claims = new List<Claim>
+                    {
+                        new Claim("Name", userdb.ArName ?? string.Empty),
+                        new Claim("image", userdb.ProfileImage ?? "defult.jfif"),
+                    };
+                    await _signInManager.SignInWithClaimsAsync(userdb, loginModel.isRemmber, claims);
+
+                    TempData["Success"] = "تم تسجيل دخولك  بنجاح";
+
+                    if (Url.IsLocalUrl(loginModel.ReturnUrl))
+                    {
+                        return LocalRedirect(loginModel.ReturnUrl!);
+                    }
+                    return RedirectToAction("Index", "Home");
+                }
+
+                if (check.IsLockedOut)
+                {
+                    ModelState.AddModelError("", "تم قفل الحساب مؤقتا بسبب كثرة المحاولات الخاطئة. حاول مرة اخرى بعد 5 دقائق");
+                    TempData["Error"] = "عذرا فشل  تسجيل دخولك  حاول مرة اخرى";
+                    return View(loginModel);
+                }
+            }
+
+            // Same message for "no such user" and "wrong password" so it does not reveal which emails exist.
             ModelState.AddModelError("", "البريد الألكترونى او كلمة غير صحيحة");
             TempData["Error"] = "عذرا فشل  تسجيل دخولك  حاول مرة اخرى";
 
             return View(loginModel);
-
         }
+
+        [HttpGet]
+        [AllowAnonymous]
+        public IActionResult AccessDenied(string? returnUrl = null)
+        {
+            // The cookie middleware redirects here when a signed-in user lacks the role for a page.
+            Response.StatusCode = StatusCodes.Status403Forbidden;
+            return View();
+        }
+
         [HttpPost]
         public async Task<IActionResult> Logout()
         {
