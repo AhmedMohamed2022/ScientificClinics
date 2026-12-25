@@ -537,6 +537,9 @@ namespace ScientificClinics.Infrastructure.Migrations
                     b.Property<bool>("IsPaid")
                         .HasColumnType("bit");
 
+                    b.Property<int>("MoneyState")
+                        .HasColumnType("int");
+
                     b.Property<DateTime?>("NextAppointmentDate")
                         .HasColumnType("datetime2");
 

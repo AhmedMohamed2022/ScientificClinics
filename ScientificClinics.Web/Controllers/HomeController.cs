@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using ScientificClinics.Application.ClinicCategoryServices;
 using ScientificClinics.Web.Models;
@@ -17,17 +18,22 @@ namespace ScientificClinics.Web.Controllers
             _clinicCategoryService = clinicCategoryService;
         }
 
+        [AllowAnonymous]
         public IActionResult Index()
        {
             IEnumerable<ClinicCategoryDtoForShow> data =  _clinicCategoryService.GetAll();
             return View(data);
         }
 
+        [AllowAnonymous]
         public IActionResult Privacy()
         {
             return View();
         }
 
+        // Must be public: the exception handler re-runs the pipeline on /Home/Error, and with the default-deny
+        // fallback policy an anonymous visitor would otherwise be redirected to the login page instead of seeing the error.
+        [AllowAnonymous]
         [ResponseCache(Duration = 0, Location = ResponseCacheLocation.None, NoStore = true)]
         public IActionResult Error()
         {

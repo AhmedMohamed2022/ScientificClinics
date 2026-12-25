@@ -32,7 +32,7 @@ namespace ScientificClinics.Application.ClinicSubCategoryService
             string imageUrl = "";
             if (dto.ImageFile != null)
             {
-                imageUrl = _fileService.UploadImage(dto.ImageFile, "clinicSubCategory");
+                imageUrl = _fileService.UploadImage(dto.ImageFile, "clinicSubCategory") ?? imageUrl;
             }
             ClinicSubCategory newClinicSubCategory = new ClinicSubCategory()
             {
@@ -127,7 +127,7 @@ namespace ScientificClinics.Application.ClinicSubCategoryService
             string imageUrl = clinicsubCategory.ImageUrl;
             if (dto.ImageFile != null)
             {
-                imageUrl = _fileService.UploadImage(dto.ImageFile, "clinicSubCategory");
+                imageUrl = _fileService.UploadImage(dto.ImageFile, "clinicSubCategory") ?? imageUrl;
             }
             if (clinicsubCategory != null)
             {

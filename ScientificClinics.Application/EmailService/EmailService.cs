@@ -118,7 +118,8 @@ namespace ScientificClinics.Application.EmailService
                 var htmlBody = await System.IO.File.ReadAllTextAsync(filePath);
                 foreach (var (key, value) in replacements)
                 {
-                    htmlBody = htmlBody.Replace(key, value);
+                    // Every value is user or admin text: encode it so it can never become markup.
+                    htmlBody = htmlBody.Replace(key, System.Net.WebUtility.HtmlEncode(value ?? ""));
                 }
 
                 var message = new MimeMessage();

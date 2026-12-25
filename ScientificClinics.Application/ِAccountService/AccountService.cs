@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using ScientificClinics.Application.Dtos;
 using ScientificClinics.Application.FileServices;
+using ScientificClinics.Application.Security;
 using ScientificClinics.Domain.Entities;
 using ScientificClinics.Domain.Interfaces;
 using ScientificClinics.Infrastructure;
@@ -66,27 +67,6 @@ namespace ScientificClinics.Application._ِAccountService
             }
         }
 
-        public async Task<bool> DeductBalance(string UserId, decimal Value)
-        {
-            try
-            {
-                ApplicationUser userdb = GetById(UserId); // Use Async version
-                if (userdb.Balance >= Value)
-                {
-                    userdb.Balance -= Value;
-                    _dbContext.Users.Update(userdb);
-                    await _dbContext.SaveChangesAsync(); // Ensure changes are saved
-                    return true;
-                }
-                return false;
-            }
-            catch(Exception ex)
-            {
-
-                return false;
-            }
-
-        }
         public async Task<ApplicationUser> GetAdminData()
         {
             return (await _userManager.GetUsersInRoleAsync("Admin")).FirstOrDefault();
@@ -118,20 +98,32 @@ namespace ScientificClinics.Application._ِAccountService
             return userDb;
         }
 
-        public async Task<bool> HasBalanceAsync(string userId, decimal value)
+        public ActionOutcome UpdateProfile(userProfileEdit profileEdit, Actor actor)
         {
-            var user = await _dbContext.Users.FirstOrDefaultAsync(u => u.Id == userId);
-            return user?.Balance >= value;
-        }
-        public bool Update(userProfileEdit profileEdit)
-        {
-            ApplicationUser user = GetById(profileEdit.Id);
-            if (user != null)
+            // S4: the form Id is not trusted. Only the signed-in user may edit, and only themselves.
+            if (!actor.Is(profileEdit.Id))
+            {
+                return ActionOutcome.Forbidden();
+            }
+
+            ApplicationUser user = GetById(actor.UserId!);
+            if (user == null)
+            {
+                return ActionOutcome.NotFound();
+            }
+
+            // Another account must not be able to take over this e-mail (login looks users up by e-mail).
+            if (!string.Equals(user.Email, profileEdit.Email, StringComparison.OrdinalIgnoreCase) &&
+                _dbContext.Users.Any(u => u.Id != user.Id && !u.IsDeleted && u.Email == profileEdit.Email))
+            {
+                return ActionOutcome.Failure();
+            }
+
             {
                 string imageUrl = user.ProfileImage;
                 if (profileEdit.ImageFile != null)
                 {
-                    imageUrl = _fileService.UploadImage(profileEdit.ImageFile, "users");
+                    imageUrl = _fileService.UploadImage(profileEdit.ImageFile, "users") ?? imageUrl;
                 }
 
                 user.ArName = profileEdit.ArName;
@@ -146,9 +138,8 @@ namespace ScientificClinics.Application._ِAccountService
                 user.Summary = profileEdit.Summery;
                 user.UniversityId = profileEdit.univercityId;
                  _unitOfWork.SaveChanges();
-                return true;
+                return ActionOutcome.Success();
             }
-            return false;
         }
 
         public List<SpacificData> GetFaculties()
@@ -178,9 +169,13 @@ namespace ScientificClinics.Application._ِAccountService
             return _dbContext.Countries.Select(c => new SpacificData() { Id = c.Id, Name = c.ArCountryName }).ToList();
         }
 
-        public  async Task<(bool Succeeded, string[] errors)> ChangePassword(string UserId, string Password, string NewPassword)
+        public  async Task<(bool Succeeded, string[] errors)> ChangePassword(Actor actor, string Password, string NewPassword)
         {
-            ApplicationUser applicationUser = GetById(UserId);
+            if (!actor.IsSignedIn)
+            {
+                return (false, null);
+            }
+            ApplicationUser applicationUser = GetById(actor.UserId!);
             if (applicationUser != null)
             {
                 var result = await _userManager.ChangePasswordAsync(applicationUser, Password, NewPassword);
@@ -207,41 +202,34 @@ namespace ScientificClinics.Application._ِAccountService
 
 
         }
-        public bool Delete(string userId)
+        public async Task<ActionOutcome> DeleteAsync(string userId, Actor actor)
         {
+            if (!actor.IsAdmin)
+            {
+                return ActionOutcome.Forbidden();
+            }
+            if (actor.Is(userId))
+            {
+                // Deleting yourself would lock the only admin out of the site.
+                return ActionOutcome.Failure("لا يمكنك حذف حسابك الشخصي");
+            }
+
             ApplicationUser userdb = GetById(userId);
 
             if (userdb == null)
             {
-                return false;
+                return ActionOutcome.NotFound();
             }
             userdb.IsDeleted = true;
-            Update(userdb);
-            _unitOfWork.SaveChanges();
-            return true;
+            // Rotating the stamp saves the user (IsDeleted included) and invalidates every cookie of that user.
+            var result = await _userManager.UpdateSecurityStampAsync(userdb);
+            if (!result.Succeeded)
+            {
+                _logger.LogError("Soft-deleting user {UserId} failed: {Errors}", userId, string.Join("; ", result.Errors.Select(e => e.Description)));
+                return ActionOutcome.Failure();
+            }
+            return ActionOutcome.Success();
         }
 
-        public async Task<bool> RetriveBalance(string UserId, decimal Value)
-        {
-            try
-            {
-                ApplicationUser userdb = GetById(UserId);
-
-                userdb.Balance += Value;
-                _dbContext.Users.Update(userdb);
-                await _dbContext.SaveChangesAsync(); // Ensure changes are saved
-                return true;
-
-            }
-            catch(Exception ex)
-            {
-
-                return false;
-            }
-
-
-
-
-        }
     }
 }

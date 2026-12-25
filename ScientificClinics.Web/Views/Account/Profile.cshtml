@@ -53,10 +53,13 @@
                                 <dt class="mb-1 text-gray-500 md:text-lg dark:text-gray-400">الأسم باللغة الأنجليزية</dt>
                                 <dd class="text-lg font-semibold">@Model.EnName</dd>
                             </div>
+                            @if (Model.Birthday != null)
+                            {
                             <div class="flex flex-col py-3">
                                 <dt class="mb-1 text-gray-500 md:text-lg dark:text-gray-400">تاريخ الميلاد</dt>
                                 <dd class="text-lg font-semibold">@Model.Birthday</dd>
                             </div>
+                            }
                             <div class="flex flex-col py-3">
                                 <dt class="mb-1 text-gray-500 md:text-lg dark:text-gray-400">الجامعة</dt>
                                 <dd class="text-lg font-semibold">@Model.univercity</dd>
@@ -70,14 +73,20 @@
                                 <dd class="text-lg font-semibold">@Model.Address</dd>
                             </div>
 
+                            @if (Model.Email != null)
+                            {
                             <div class="flex flex-col py-3">
                                 <dt class="mb-1 text-gray-500 md:text-lg dark:text-gray-400">رقم الهاتف</dt>
                                 <dd class="text-lg font-semibold">+@Model.PhoneNumber</dd>
                             </div>
+                            }
+                            @if (Model.Email != null)
+                            {
                             <div class="flex flex-col py-3">
                                 <dt class="mb-1 text-gray-500 md:text-lg dark:text-gray-400">البريد الألكترونى</dt>
                                 <dd class="text-lg font-semibold">@Model.Email</dd>
                             </div>
+                            }
 
                             <div class="flex flex-col py-3">
                                 <dt class="mb-1 text-gray-500 md:text-lg dark:text-gray-400">الكلية</dt>

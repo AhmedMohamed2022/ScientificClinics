@@ -3,6 +3,7 @@ using ScientificClinics.Application.AppointmentScheduleService;
 using ScientificClinics.Application.ClinicReservationService;
 using ScientificClinics.Application.Dtos;
 using ScientificClinics.Application.FileServices;
+using ScientificClinics.Application.Security;
 using ScientificClinics.Domain.Entities;
 using ScientificClinics.Domain.Interfaces;
 using ScientificClinics.Infrastructure;
@@ -40,12 +41,35 @@ namespace ScientificClinics.Application.ClinicServices
             _appointmentScheduleService= appointmentScheduleService;
  
         }
-        public void Create(ClinicDtoForAdd dto)
+        // The clinic if it exists (and is not soft-deleted) and the actor may manage it: owner or Admin.
+        private (AccessResult Access, Clinic? Clinic) FindManageable(int id, Actor actor)
         {
+            Clinic? clinic = _dbContext.tblClinic.FirstOrDefault(C => C.Id == id && !C.IsDeleted);
+            if (clinic == null)
+            {
+                return (AccessResult.NotFound, null);
+            }
+            if (!actor.IsAdmin && !actor.Is(clinic.ApplicationUserId))
+            {
+                return (AccessResult.Forbidden, null);
+            }
+            return (AccessResult.Ok, clinic);
+        }
+
+        public AccessResult CanManage(int id, Actor actor) => FindManageable(id, actor).Access;
+
+        public ActionOutcome Create(ClinicDtoForAdd dto, Actor actor)
+        {
+            if (!actor.IsSignedIn)
+            {
+                return ActionOutcome.Forbidden();
+            }
             string imageUrl = "";
             if (dto.ImageFile != null)
             {
-                imageUrl = _fileService.UploadImage(dto.ImageFile, "clinic");
+                string? stored = _fileService.UploadImage(dto.ImageFile, "clinic");
+                if (stored == null) return ActionOutcome.Failure("الصورة غير مقبولة (jpg أو png أو webp بحجم لا يتجاوز 2 ميجا)");
+                imageUrl = stored;
             }
             Clinic newClinic = new Clinic()
             {
@@ -53,7 +77,7 @@ namespace ScientificClinics.Application.ClinicServices
                 Name = dto.Name,
                 Description = dto.Description,
                 ImageUrl = imageUrl,
-                ApplicationUserId=dto.userId,
+                ApplicationUserId=actor.UserId,
                 ClinicSubCategoryId=dto.ClinicSubCategoryId,
                 ClinicCategoryId= dto.ClinicCategoryId,
                 Fees = decimal.Parse(dto.Fees.ToString()),
@@ -62,14 +86,20 @@ namespace ScientificClinics.Application.ClinicServices
             };
             _clinicRepository.Add(newClinic);
             _unitOfWork.SaveChanges();// Assuming SaveChangesAsync is implemented
+            return ActionOutcome.Success();
         }
 
-        public void Delete(int id)
+        public ActionOutcome Delete(int id, Actor actor)
         {
-            Clinic clinic = GetById(id);
-            clinic.IsDeleted = true;
+            var (access, clinic) = FindManageable(id, actor);
+            if (access != AccessResult.Ok)
+            {
+                return ActionOutcome.FromAccess(access);
+            }
+            clinic!.IsDeleted = true;
             //_clinicRepository.Delete(GetById(id));
             _unitOfWork.SaveChanges();
+            return ActionOutcome.Success();
         }
 
         public IEnumerable<ClinicDtoForShow> GetAll()
@@ -95,16 +125,16 @@ namespace ScientificClinics.Application.ClinicServices
 
             return data;
         }
-        public ClinicDtoForUpdate  GetByIdForEdit(int id)
+        public (AccessResult Access, ClinicDtoForUpdate? Data) GetByIdForEdit(int id, Actor actor)
         {
-            var clinic = _clinicRepository.GetById(id);
+            var (access, clinic) = FindManageable(id, actor);
 
-            if (clinic == null)
-                return null;
+            if (access != AccessResult.Ok)
+                return (access, null);
 
             var data = new ClinicDtoForUpdate
             {
-                Id = clinic.Id,
+                Id = clinic!.Id,
                 Name = clinic.Name,
                 Description = clinic.Description,
                 ImageUrl = clinic.ImageUrl,
@@ -117,13 +147,13 @@ namespace ScientificClinics.Application.ClinicServices
 
             };
 
-            return data;
+            return (AccessResult.Ok, data);
         }
         public ClinicDtoForShow GetByIdForDetails(int id)
         {
             var clinic = GetById(id);
 
-            if (clinic == null)
+            if (clinic == null || clinic.IsDeleted)
                 return null;
 
             List<AppointmentScheduleForShowDto> schedules = _appointmentScheduleService
@@ -140,6 +170,7 @@ namespace ScientificClinics.Application.ClinicServices
             var data = new ClinicDtoForShow
             {
                 Id = clinic.Id,
+                IsVerified = clinic.IsVerified,
                 Name = clinic.Name,
                 Description = clinic.Description,
                 ImageUrl = clinic.ImageUrl,
@@ -167,48 +198,58 @@ namespace ScientificClinics.Application.ClinicServices
             }).ToList();
             return reviews;
         }
-        public void Update(ClinicDtoForUpdate dto)
+        public ActionOutcome Update(ClinicDtoForUpdate dto, Actor actor)
         {
+            // The clinic is looked up by the posted id and then checked against the signed-in actor.
+            var (access, clinic) = FindManageable(dto.Id, actor);
+            if (access != AccessResult.Ok)
+            {
+                return ActionOutcome.FromAccess(access);
+            }
 
-            Clinic clinic = GetById(dto.Id);
+            string imageUrl = clinic!.ImageUrl;
+            if (dto.ImageFile != null)
+            {
+                string? stored = _fileService.UploadImage(dto.ImageFile, "clinic");
+                if (stored == null) return ActionOutcome.Failure("الصورة غير مقبولة (jpg أو png أو webp بحجم لا يتجاوز 2 ميجا)");
+                imageUrl = stored;
+            }
 
-            string imageUrl = clinic.ImageUrl;
-                if (dto.ImageFile != null)
-                {
-                    imageUrl = _fileService.UploadImage(dto.ImageFile, "clinic");
-                }
-                if (clinic != null)
-                {
-                    clinic.Name = dto.Name;
-                    clinic.UpdatedAt = DateOnly.FromDateTime(DateTime.Now);
-                    clinic.ImageUrl = imageUrl;
-                    clinic.Description = dto.Description;
-                    clinic.FeesBeforeDiscount = dto.FeesBeforeDiscount != null ? decimal.Parse(dto.FeesBeforeDiscount.ToString()) : 0M;
-                   // clinic.CalenderLink = dto.CalenderLink;
-                    clinic.ClinicCategoryId = dto.ClinicCategoryId;
-                    clinic.ClinicSubCategoryId = dto.ClinicSubCategoryId;
-                    clinic.Fees = decimal.Parse(dto.Fees.ToString());
-                 }
-                _clinicRepository.Update(clinic);
-                _unitOfWork.SaveChanges();
-            
+            clinic.Name = dto.Name;
+            clinic.UpdatedAt = DateOnly.FromDateTime(DateTime.Now);
+            clinic.ImageUrl = imageUrl;
+            clinic.Description = dto.Description;
+            clinic.FeesBeforeDiscount = dto.FeesBeforeDiscount != null ? decimal.Parse(dto.FeesBeforeDiscount.ToString()) : 0M;
+            // clinic.CalenderLink = dto.CalenderLink;
+            clinic.ClinicCategoryId = dto.ClinicCategoryId;
+            clinic.ClinicSubCategoryId = dto.ClinicSubCategoryId;
+            clinic.Fees = decimal.Parse(dto.Fees.ToString());
+            _clinicRepository.Update(clinic);
+            _unitOfWork.SaveChanges();
+            return ActionOutcome.Success();
         }
 
-        public bool Verified(int id)
+        public ActionOutcome Verified(int id, Actor actor)
         {
+            // Admin only, enforced here as well as by [Authorize(Roles = "Admin")] on the action.
+            if (!actor.IsAdmin)
+            {
+                return ActionOutcome.Forbidden();
+            }
+
             try
             {
-                var clinic = _clinicRepository.GetById(id);
+                var clinic = _dbContext.tblClinic.FirstOrDefault(C => C.Id == id && !C.IsDeleted);
 
                 if (clinic == null)
-                    return false;
+                    return ActionOutcome.NotFound();
                 clinic.IsVerified = true;
                 _unitOfWork.SaveChanges();
-                return true;
+                return ActionOutcome.Success();
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                return false;
+                return ActionOutcome.Failure();
             }
 
 

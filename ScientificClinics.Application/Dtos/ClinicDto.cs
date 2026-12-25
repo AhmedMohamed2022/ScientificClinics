@@ -71,6 +71,7 @@ namespace ScientificClinics.Application.Dtos
         }
         public class ClinicDtoForShow
         {
+            public bool IsVerified { get; set; }
             public int Id { get; set; }
             public string Name { get; set; }
 

@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -10,6 +11,7 @@ using ScientificClinics.Web.DependenyInjection;
 using ScientificClinics.Domain.Entities;
 using ScientificClinics.Application.EmailService;
 using ScientificClinics.Application.Options;
+using ScientificClinics.Web.Security;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -40,18 +42,25 @@ builder.Services.ConfigureApplicationCookie(options =>
     options.LoginPath = "/Account/Login";
     options.AccessDeniedPath = "/Account/AccessDenied";
     options.ReturnUrlParameter = "ReturnUrl";
+
+    // A soft-deleted user must not stay signed in. Identity's security-stamp check (kept) only runs every
+    // 30 minutes, so after it we also check on every request that the account still exists and is not deleted.
+    var securityStampValidation = options.Events.OnValidatePrincipal;
+    options.Events.OnValidatePrincipal = async context =>
+    {
+        await securityStampValidation(context);
+        if (context.Principal == null)
+        {
+            return; // already rejected by the security-stamp check
+        }
+        await ActiveUserValidator.ValidateAsync(context);
+    };
 });
 
-builder.Services.AddCors(options =>
-{
-    options.AddPolicy("AllowAllOrigins",
-        builder =>
-        {
-            builder.AllowAnyOrigin()
-                   .AllowAnyMethod()
-                   .AllowAnyHeader();
-        });
-});
+// CORS was AllowAnyOrigin/AnyMethod/AnyHeader (S6). This site is a server-rendered MVC app: its own pages call
+// its own endpoints (same origin), so no CORS policy is needed and none is registered. Browsers therefore block
+// cross-origin reads of every response. Add a named policy with explicit origins here only if a real cross-origin
+// client ever appears.
 // Register infrastructure dependencies
 builder.Services.AddInfrastructureDependencies();
 // Register services for api dependencies
@@ -60,6 +69,7 @@ builder.Services.AddApiDependencies();
 // real secrets must never be committed. See appsettings.json for the expected keys.
 builder.Services.Configure<EmailSettings>(builder.Configuration.GetSection(EmailSettings.SectionName));
 builder.Services.Configure<AgoraOptions>(builder.Configuration.GetSection(AgoraOptions.SectionName));
+builder.Services.Configure<AppOptions>(builder.Configuration.GetSection(AppOptions.SectionName));
 // Add services to the container.
 // AutoValidateAntiforgeryToken: every POST/PUT/PATCH/DELETE must carry a valid antiforgery token.
 // Forms must therefore use asp-action (which emits the token); a plain <form action="..."> does not.
@@ -88,7 +98,14 @@ var jwtSettings = builder.Configuration.GetSection("JwtSettings");
 //    };
 //});
 
-builder.Services.AddAuthorization();
+// Default-deny: an endpoint with no [Authorize] and no [AllowAnonymous] requires a signed-in user.
+// Public pages must opt out explicitly with [AllowAnonymous] (the test AnonymousAllowList pins the exact list).
+builder.Services.AddAuthorization(options =>
+{
+    options.FallbackPolicy = new AuthorizationPolicyBuilder()
+        .RequireAuthenticatedUser()
+        .Build();
+});
 
 var app = builder.Build();
 
@@ -105,7 +122,6 @@ app.UseStaticFiles();
 
 app.UseRouting();
 
-app.UseCors("AllowAllOrigins");
 app.UseAuthentication();
 
 app.UseAuthorization();

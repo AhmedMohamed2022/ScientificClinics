@@ -48,6 +48,14 @@ namespace ScientificClinics.Application.Dtos
 
         public class ClinicReserviationDtoForShow
         {
+            // Which buttons the list may show (same rules the service enforces).
+            public bool CanCancel { get; set; }
+            public bool CanAnswer { get; set; }
+            public bool CanFinish { get; set; }
+            public bool CanRefund { get; set; }
+            public bool CanSetLink { get; set; }
+            public bool CanRate { get; set; }
+
             public int Id { get; set; }
 
              public string ClinicName { get; set; }

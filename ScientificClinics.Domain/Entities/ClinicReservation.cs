@@ -31,6 +31,8 @@ namespace ScientificClinics.Domain.Entities
 
         public bool IsPaid { get; set; }
 
+        public MoneyState MoneyState { get; set; }
+
 
         // Reservation status
         [Required]

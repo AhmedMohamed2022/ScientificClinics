@@ -11,6 +11,7 @@ using ScientificClinics.Application._ِAccountService;
 using ScientificClinics.Application.AppointmentScheduleService;
 using ScientificClinics.Web.Models;
 using ScientificClinics.Infrastructure;
+using ScientificClinics.Web.Security;
 
 
 namespace ScientificClinics.Web.Controllers
@@ -37,7 +38,7 @@ namespace ScientificClinics.Web.Controllers
         public IActionResult Index(int pageIndex = 1, int pageSize = 5)
         {
 
-                var query1 = _clinicReservationService.GetAll().AsEnumerable();
+                var query1 = _clinicReservationService.GetAll(User.ToActor()).AsEnumerable();
 
                 var totalCount1 = query1.Count();
                 var items1 = query1.Skip((pageIndex - 1) * pageSize)
@@ -64,7 +65,7 @@ namespace ScientificClinics.Web.Controllers
 
             string userId = @User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
 
-            var query = _clinicReservationService.Get(userId, null);
+            var query = _clinicReservationService.GetPatientBookings(User.ToActor());
 
             var totalCount = query.Count();
             var items = query.Skip((pageIndex - 1) * pageSize)
@@ -85,7 +86,7 @@ namespace ScientificClinics.Web.Controllers
 
             string userId = @User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
 
-            var query = _clinicReservationService.Get(null, userId);
+            var query = _clinicReservationService.GetProviderBookings(User.ToActor());
 
             var totalCount = query.Count();
             var items = query.Skip((pageIndex - 1) * pageSize)
@@ -119,7 +120,7 @@ namespace ScientificClinics.Web.Controllers
         public IActionResult Create(int clinicId)
         {
             ClinicDto.ClinicDtoForShow ClinicDb =  _clinicService.GetByIdForDetails(clinicId);
-            if (ClinicDb == null)
+            if (ClinicDb == null || !ClinicDb.IsVerified)
             {
                 return NotFound();
             }
@@ -133,13 +134,16 @@ namespace ScientificClinics.Web.Controllers
             return View(model);
         }
 
+        // Both parties' phone/e-mail and both complaints: Admin only (the only links to it are on the admin list and in the complaint e-mail).
         [HttpGet]
+        [Authorize(Roles = "Admin")]
         public IActionResult Details(int id)
         {
-            ClinicReserviationDtoForShow reserviationDtoForShow= _clinicReservationService.GetDetails(id);
-            if (reserviationDtoForShow == null)
+            var (access, reserviationDtoForShow) = _clinicReservationService.GetDetails(id, User.ToActor());
+            var denied = this.Denial(access);
+            if (denied != null)
             {
-                return NotFound();
+                return denied;
             }
             return View("Details", reserviationDtoForShow);
         }
@@ -149,50 +153,35 @@ namespace ScientificClinics.Web.Controllers
         public async Task<IActionResult> Create(ClinicReserviationDto.ClinicReserviationDtoForAdd dto)
         {
             dto.AllowDays = _appointmentScheduleService.GetDays(dto.ClinicId);
+            // Computed on the server; whatever the form sent for these is ignored.
+            foreach (var computed in new[] { nameof(dto.FeesConsultationTimeinMinutes), nameof(dto.EndTime), nameof(dto.PatientUserId), nameof(dto.ClinicFees) })
+            {
+                ModelState.Remove(computed);
+            }
+            var clinic = _clinicService.GetByIdForDetails(dto.ClinicId);
+            if (clinic == null)
+            {
+                return NotFound();
+            }
+            dto.ClinicFees = clinic.FeesBeforeDiscount != 0 ? clinic.FeesBeforeDiscount : clinic.Fees;
 
             if (ModelState.IsValid)
             {
-
-                try
+                var outcome = await _clinicReservationService.Create(dto, User.ToActor());
+                var denied = this.Denial(outcome);
+                if (denied != null)
                 {
-                    string userId = @User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-
-                    
-                   
-                       bool result = await _accountService.HasBalanceAsync(userId, dto.FeesConsultationTimeinMinutes);
-                        if (!result)
-                        {
-                            TempData["Error"] = "عذرا لا يوجد لديك رصيد كافى فى حسابك";
-                            ViewBag.Times = _clinicReservationService.GetInterval(dto.ClinicId, dto.AppointmentDate, dto.ConsultationTimeinMinutes);
-                            return View(dto);
-                        }
-                        dto.PatientUserId = userId;
-
-                    
-                  var result1= await _clinicReservationService.Create(dto);
-                    if (!result1)
-                    {
-                        TempData["Error"] = "عذرا لم يتم اضافة البيانات";
-                        return RedirectToAction(nameof(MyBookings));
-                       
-                    }
+                    return denied;
+                }
+                if (outcome.Succeeded)
+                {
                     TempData["Success"] = "تم اضافة البيانات بنجاح";
                     return RedirectToAction(nameof(MyBookings));
-
                 }
-                catch (Exception ex)
-                {
-                    TempData["Error"] = "عذرا لم يتم اضافة البيانات";
-
-                    return View(dto);
-
-                }
-
+                TempData["Error"] = outcome.Message;
             }
             return View(dto);
         }
-
-        
 
         public IActionResult GetInterval(int clinicId, DateOnly date, int interval)
         {
@@ -203,55 +192,23 @@ namespace ScientificClinics.Web.Controllers
         }
 
         [HttpPost]
-        public IActionResult Leave(int id ,int TakenTime)
-        {
-            _clinicReservationService.LeaveMeeting(id, TakenTime);
-            return RedirectToAction(nameof(MyBookings), new { pageIndex=1 });
-        }
- 
-       
-
-
-        [HttpPost]
         [Authorize]
         public async Task<IActionResult> CreateMeeting(CreateMeeting createMeeting)
         {
-            if (ModelState.IsValid)
+            if (ModelState.IsValid && MeetingLinkPolicy.TryNormalize(createMeeting.Link, out string link))
             {
-                try
+                var outcome = await _clinicReservationService.CreateMeeting(createMeeting.Id, link, User.ToActor());
+                var denied = this.Denial(outcome);
+                if (denied != null)
                 {
-                    ClinicReservation clinicReservationdb = _clinicReservationService.GetById(createMeeting.Id);
-                    if (clinicReservationdb == null)
-                    {
-                        return NotFound();
-
-                    }
-
-                    var result = await _clinicReservationService.CreateMeeting(createMeeting.Id, createMeeting.Link);
-                    if (!result)
-                    {
-                        TempData["Error"] = "عذرا لم يتم اضافة البيانات";
-                        return RedirectToAction(nameof(BookingsOnMyClinics));
-
-                    }
-                    TempData["Success"] = "تم اضافة البيانات بنجاح";
-
-                    return RedirectToAction(nameof(BookingsOnMyClinics));
+                    return denied;
                 }
-                catch (Exception ex)
-                {
-                    TempData["Error"] = "عذرا لم يتم اضافة البيانات";
-                    return RedirectToAction(nameof(BookingsOnMyClinics));
-
-                }
+                TempData[outcome.Succeeded ? "Success" : "Error"] = outcome.Succeeded ? "تم اضافة البيانات بنجاح" : outcome.Message ?? "عذرا لم يتم اضافة البيانات";
+                return RedirectToAction(nameof(BookingsOnMyClinics));
             }
-            TempData["Error"] = "يجب أن يكون الرابط عنوانًا صالحًا لاجتماع Zoom أو Agora أو Google Meet.";
+            TempData["Error"] = "يجب أن يكون الرابط عنوانًا صالحًا لاجتماع Zoom أو Google Meet.";
 
             return RedirectToAction(nameof(BookingsOnMyClinics));
-            
-
-
-           
         }
 
 
@@ -260,8 +217,13 @@ namespace ScientificClinics.Web.Controllers
         {
             if (ModelState.IsValid)
             {
-                var result = await _clinicReservationService.AddComplaintByProvider(ComplaintDto.id, ComplaintDto.complaint);
-                if (!result)
+                var outcome = await _clinicReservationService.AddComplaintByProvider(ComplaintDto.id, ComplaintDto.complaint, User.ToActor());
+                var denied = this.Denial(outcome);
+                if (denied != null)
+                {
+                    return denied;
+                }
+                if (!outcome.Succeeded)
                 {
                     TempData["Error"] = "فشل ارسال المشكلة حاول فى وقت لاحق";
 
@@ -285,8 +247,13 @@ namespace ScientificClinics.Web.Controllers
         {
             if (ModelState.IsValid)
             {
-                var result = await _clinicReservationService.AddComplaintByClient(ComplaintDto.id, ComplaintDto.complaint);
-                if (!result)
+                var outcome = await _clinicReservationService.AddComplaintByClient(ComplaintDto.id, ComplaintDto.complaint, User.ToActor());
+                var denied = this.Denial(outcome);
+                if (denied != null)
+                {
+                    return denied;
+                }
+                if (!outcome.Succeeded)
                 {
                     TempData["Error"] = "فشل ارسال المشكلة حاول فى وقت لاحق";
 
@@ -303,20 +270,21 @@ namespace ScientificClinics.Web.Controllers
 
 
         }
+
+        // Admin cancels a booking from the admin list.
         [HttpPost]
+        [Authorize(Roles = "Admin")]
         public async Task<IActionResult> Cancel2(int Id)
         {
-            var Reservation = _clinicReservationService.GetById(Id);
-            if (Reservation == null)
+            var result = await _clinicReservationService.Cancel(Id, User.ToActor());
+            var denied = this.Denial(result);
+            if (denied != null)
             {
-                return NotFound();
-
+                return denied;
             }
-
-            var result = await _clinicReservationService.Cancel(Id);
-            if (!result.Successed)
+            if (!result.Succeeded)
             {
-                TempData["Error"] = result.Errors.FirstOrDefault();
+                TempData["Error"] = result.Message;
 
                 return RedirectToAction(nameof(Index));
 
@@ -330,35 +298,25 @@ namespace ScientificClinics.Web.Controllers
 
         }
 
+        // Patient or provider of THIS booking cancels it (the service checks who they are and the 48 h rule).
         [HttpPost]
+        [Authorize]
         public async Task<IActionResult> Cancel1(int Id, string? returnTo)
         {
-            var Reservation = _clinicReservationService.GetById(Id);
-            if (Reservation == null)
+            var result = await _clinicReservationService.Cancel(Id, User.ToActor());
+            var denied = this.Denial(result);
+            if (denied != null)
             {
-                return NotFound();
+                return denied;
+            }
+            if (!result.Succeeded)
+            {
+                TempData["Error"] = result.Message;
+
+                return RedirectToBookingsPage(returnTo);
+
 
             }
-            
-                TimeSpan difference = DateTime.Now - Reservation.BookingDate;
-
-                // التحقق مما إذا كان الفرق يتجاوز 48 ساعة
-                if (difference.TotalHours > 48)
-                {
-                    TempData["Error"] = "الحجز تجاوز 48 ساعة";
-                    return RedirectToBookingsPage(returnTo);
-
-                }
-                
-               var result = await _clinicReservationService.Cancel(Id);
-                if (!result.Successed)
-                {
-                    TempData["Error"] = result.Errors.FirstOrDefault();
-
-                    return RedirectToBookingsPage(returnTo);
-
-
-                }
 
 
             TempData["Success"] = "تم الغاء الحجز  بنجاح";
@@ -367,12 +325,18 @@ namespace ScientificClinics.Web.Controllers
 
         }
         [HttpPost]
+        [Authorize]
         public async Task<IActionResult> Approved(int Id,bool approved)
         {
-            var result = await _clinicReservationService.Approved(Id,approved);
-            if (!result)
+            var result = await _clinicReservationService.Approved(Id, approved, User.ToActor());
+            var denied = this.Denial(result);
+            if (denied != null)
             {
-                TempData["Error"] = "عذرا فشل تغيير حالة الطلب حاول مرة اخرى";
+                return denied;
+            }
+            if (!result.Succeeded)
+            {
+                TempData["Error"] = result.Message ?? "عذرا فشل تغيير حالة الطلب حاول مرة اخرى";
 
                 return RedirectToAction(nameof(BookingsOnMyClinics));
 
@@ -388,147 +352,90 @@ namespace ScientificClinics.Web.Controllers
 
 
 
+        // The provider closes a booking on their clinic (the service checks they own it).
         [HttpPost]
+        [Authorize]
         public async Task<IActionResult> Finish(int Id) //finish by researcher
         {
-            if (ModelState.IsValid)
+            var outcome = await _clinicReservationService.FinishService(Id, User.ToActor());
+            var denied = this.Denial(outcome);
+            if (denied != null)
             {
-                try
-                {
-                   var reservation= _clinicReservationService.GetById(Id);
-                    if (reservation.ClinicReservationStatus.ToString() == "Confirmed")
-                    {
-                        TempData["Success"] = "تم اغلاق الحجز من قبل";
-
-                        return RedirectToAction(nameof(BookingsOnMyClinics));
-
-
-                    }
-                  bool result = await  _clinicReservationService.FinishService(Id);
-                    if (result == true)
-                    {
-                        TempData["Success"] = "تم اغلاق الحجز بنجاح";
-                        return RedirectToAction(nameof(BookingsOnMyClinics));
-                    }
-                    TempData["Error"] = "عذرا فشل  اغلاق الحجز حاول مرة اخرى";
-
-                    return RedirectToAction(nameof(BookingsOnMyClinics));
-
-                }
-                catch (Exception ex)
-                {
-                    TempData["Error"] = "عذرا فشل  اغلاق الحجز حاول مرة اخرى";
-
-                    return RedirectToAction(nameof(BookingsOnMyClinics));
-
-                }
-
+                return denied;
             }
-            
-
+            if (outcome.Succeeded)
+            {
+                TempData["Success"] = outcome.Message ?? "تم اغلاق الحجز بنجاح";
+            }
+            else
+            {
+                TempData["Error"] = outcome.Message ?? "عذرا فشل  اغلاق الحجز حاول مرة اخرى";
+            }
             return RedirectToAction(nameof(BookingsOnMyClinics));
         }
         [HttpPost]
         [Authorize(Roles ="Admin")]
         public async  Task<IActionResult> Finish1(int Id)
         {
-            if (ModelState.IsValid)
+            var outcome = await _clinicReservationService.FinishService(Id, User.ToActor());
+            var denied = this.Denial(outcome);
+            if (denied != null)
             {
-                try
-                {
-                    var reservation = _clinicReservationService.GetById(Id);
-                    if (reservation.ClinicReservationStatus.ToString() == "Confirmed")
-                    {
-                        TempData["Success"] = "تم اغلاق الحجز من قبل";
-
-                        return RedirectToAction("Index");
-
-
-                    }
-                 bool result =  await _clinicReservationService.FinishService(Id);
-
-                    if (result)
-                    {
-                        TempData["Success"] = "تم اغلاق الحجز بنجاح";
-                        return RedirectToAction("Index");
-                    }
-                    TempData["Error"] = "عذرا فشل  اغلاق الحجز حاول مرة اخرى";
-
-                    return RedirectToAction("Index");
-
-                }
-                catch (Exception ex)
-                {
-                    TempData["Error"] = "عذرا فشل  اغلاق الحجز حاول مرة اخرى";
-
-                    return RedirectToAction("Index");
-
-                }
-
+                return denied;
             }
-
-
+            if (outcome.Succeeded)
+            {
+                TempData["Success"] = outcome.Message ?? "تم اغلاق الحجز بنجاح";
+            }
+            else
+            {
+                TempData["Error"] = outcome.Message ?? "عذرا فشل  اغلاق الحجز حاول مرة اخرى";
+            }
             return RedirectToAction("Index");
         }
         [HttpPost]
         [Authorize(Roles ="Admin")]
         public async Task<IActionResult> Finish2(int Id)//retrive the Balance
         {
-            if (ModelState.IsValid)
+            var outcome = await _clinicReservationService.FinishService2(Id, User.ToActor());
+            var denied = this.Denial(outcome);
+            if (denied != null)
             {
-                try
-                {
-                    var reservation = _clinicReservationService.GetById(Id);
-                   
-                 bool result =  await  _clinicReservationService.FinishService2(Id);
-
-                    if (result)
-                    {
-                        TempData["Success"] = "تم اغلاق الحجز بنجاح";
-                        return RedirectToAction("Index");
-                    }
-                    TempData["Error"] = "عذرا فشل  اغلاق الحجز حاول مرة اخرى";
-
-                    return RedirectToAction("Index");
-
-                }
-                catch (Exception ex)
-                {
-                    TempData["Error"] = "عذرا فشل  اغلاق الحجز حاول مرة اخرى";
-
-                    return RedirectToAction("Index");
-
-                }
-
+                return denied;
             }
-
-
-            return RedirectToAction(nameof(Index));
+            if (outcome.Succeeded)
+            {
+                TempData["Success"] = outcome.Message ?? "تم استرجاع الرصيد بنجاح";
+            }
+            else
+            {
+                TempData["Error"] = outcome.Message ?? "عذرا فشل  اغلاق الحجز حاول مرة اخرى";
+            }
+            return RedirectToAction("Index");
         }
 
+        // Only the patient of the booking may rate it (the service checks).
         [HttpPost]
+        [Authorize]
         public IActionResult Rating (int Id ,int Rating ,string Note)
         {
-            try
+            if (Id != 0 && Rating != 0)
             {
-                if (Id != 0 && Rating != 0)
+                var outcome = _clinicReservationService.PatientReview(Id, Rating, Note, User.ToActor());
+                var denied = this.Denial(outcome);
+                if (denied != null)
                 {
-                    _clinicReservationService.PatientReview(Id, Rating, Note);
+                    return denied;
+                }
+                if (outcome.Succeeded)
+                {
                     TempData["Success"] = "تم تقييم الخدمة بنجاح";
                     return RedirectToAction(nameof(MyBookings));
-
                 }
-                TempData["Error"] = "عذرا فشل  تقييم الخدمة";
-
-                return RedirectToAction(nameof(MyBookings));
-
             }
-            catch (Exception ex)
-            {
-                TempData["Error"] = "عذرا فشل  تقييم الخدمة";
+            TempData["Error"] = "عذرا فشل  تقييم الخدمة";
 
-                return RedirectToAction(nameof(MyBookings));
-            }
+            return RedirectToAction(nameof(MyBookings));
         }
 
 
@@ -540,4 +447,5 @@ namespace ScientificClinics.Web.Controllers
     }
 
 }
+
 

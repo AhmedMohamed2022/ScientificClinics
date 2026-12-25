@@ -9,7 +9,7 @@ namespace ScientificClinics.Application.FileServices
 {
     public interface IFileService
     {
-        public string UploadImage(IFormFile file, string FolderName);
+        public string? UploadImage(IFormFile file, string FolderName);
 
     }
 }

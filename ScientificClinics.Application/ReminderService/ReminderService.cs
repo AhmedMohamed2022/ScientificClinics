@@ -1,70 +1,41 @@
-﻿using Microsoft.AspNetCore.Identity.UI.Services;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
+﻿using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using ScientificClinics.Application.EmailService;
-using ScientificClinics.Infrastructure;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
+using ScientificClinics.Application.Reservations;
 
 namespace ScientificClinics.Application.ReminderService
 {
-    public class ReminderService : IHostedService  
+    /// <summary>Runs the time-driven booking work every 5 minutes. A failed round is logged and retried.</summary>
+    public class ReminderService : BackgroundService
     {
         private readonly IServiceScopeFactory _scopeFactory;
-        private Timer _timer;
-         
- 
+        private readonly ILogger<ReminderService> _logger;
 
-        public ReminderService(IServiceScopeFactory scopeFactory)
+        public ReminderService(IServiceScopeFactory scopeFactory, ILogger<ReminderService> logger)
         {
             _scopeFactory = scopeFactory;
-          }
-
-        public Task StartAsync(CancellationToken cancellationToken)
-        {
-            _timer = new Timer(SendReminders, null, TimeSpan.Zero, TimeSpan.FromHours(24));
-            return Task.CompletedTask;
+            _logger = logger;
         }
 
-        private async void SendReminders(object state)
+        protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
-            using var scope = _scopeFactory.CreateScope();
-           var context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-           var emailService = scope.ServiceProvider.GetRequiredService<IEmailService>();
-
-            var tomorrow = DateTime.Now.AddDays(1).Date;
-
-            var meetings = context.clinicReservation.
-                Include(R=>R.Clinic).ThenInclude(R=>R.ApplicationUser)
-                .Where(R => R.AppointmentDate == DateOnly.FromDateTime(tomorrow)&& R.ReminderSent == false)
-                .ToList();
-
-            foreach (var meeting in meetings)
+            await Task.Yield();   // do not hold up application start
+            using var timer = new PeriodicTimer(TimeSpan.FromMinutes(5));
+            do
             {
-                string Result = await emailService.SendEmailTo(meeting.Clinic.ApplicationUser.Email, "ServiceProviderMsg.html", meeting.Clinic.ApplicationUser.ArName, meeting.AppointmentDate, meeting.startTime.ToString(), meeting.endTime.ToString(),"","");
-                meeting.ReminderSent = true;
-
+                try
+                {
+                    using var scope = _scopeFactory.CreateScope();
+                    var jobs = scope.ServiceProvider.GetRequiredService<IReservationJobs>();
+                    await jobs.ExpireUnansweredAsync();
+                    await jobs.SendRemindersAsync();
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "The reservation background round failed.");
+                }
             }
-            //emailService.SendEmail(
-            //    meeting.UserEmail,
-            //    "Meeting Reminder",
-            //    $"You have a meeting scheduled for {meeting.MeetingDate}."
-            //);
-
-            // meeting.ReminderSent = true;
-            context.SaveChanges();
-
-            // context.SaveChanges();
-        }
-
-        public Task StopAsync(CancellationToken cancellationToken)
-        {
-            _timer?.Dispose();
-            return Task.CompletedTask;
+            while (await timer.WaitForNextTickAsync(stoppingToken));
         }
     }
 }

@@ -33,7 +33,7 @@ namespace ScientificClinics.Application.ClinicCategoryServices
             string imageUrl = "";
             if (dto.ImageFile != null)
             {
-                imageUrl = _fileService.UploadImage(dto.ImageFile, "clinicCategory");
+                imageUrl = _fileService.UploadImage(dto.ImageFile, "clinicCategory") ?? "";
             }
             ClinicCategory newClinicCategory = new ClinicCategory()
             {
@@ -125,7 +125,7 @@ namespace ScientificClinics.Application.ClinicCategoryServices
             string imageUrl = "";
             if (dto.ImageFile != null)
             {
-                imageUrl = _fileService.UploadImage(dto.ImageFile, "clinicCategory");
+                imageUrl = _fileService.UploadImage(dto.ImageFile, "clinicCategory") ?? "";
             }
             ClinicCategory clinicCategory = GetById(dto.Id);
                 if(clinicCategory !=null)

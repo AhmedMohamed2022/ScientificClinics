@@ -115,7 +115,7 @@
 
 
                                                 </li>
-                                                @if (item.ClinicReservationStatus == "Pending")
+                                                @if (item.CanCancel)
                                                 {
                                                     <li>
                                                         <button type="button" data-modal-target="confirm-post-modal" data-modal-toggle="confirm-post-modal"
@@ -129,7 +129,7 @@
 
                                                     </li>
                                                 }
-                                                @if (item.Approved==true)
+                                                @if (item.CanFinish)
                                                 {
                                                 <li>
 
@@ -142,7 +142,7 @@
 
                                                 </li>
                                                 }
-                                                @if (item.Approved == true && item.ClinicReservationStatus == "Confirmed")
+                                                @if (item.CanRefund)
                                                 {
                                                     <li>
 

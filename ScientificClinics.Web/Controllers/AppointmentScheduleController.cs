@@ -3,6 +3,7 @@ using ScientificClinics.Application.AppointmentScheduleService;
 using ScientificClinics.Application.Dtos;
 using ScientificClinics.Domain.Entities;
 using ScientificClinics.Web.Helpers;
+using ScientificClinics.Web.Security;
 using static ScientificClinics.Application.Dtos.AppointmentScheduleDto;
 
 namespace ScientificClinics.Web.Controllers
@@ -20,9 +21,15 @@ namespace ScientificClinics.Web.Controllers
             {
                 return NotFound();
             }
+            // Clinic owner or Admin only (checked in the service).
+            var (access, found) = _AppointmentScheduleService.GetForManagement(ClinicId, User.ToActor());
+            var denied = this.Denial(access);
+            if (denied != null)
+            {
+                return denied;
+            }
             ViewBag.ClinicId = ClinicId;    
-            List<AppointmentScheduleForShowDto> schedules = _AppointmentScheduleService
-                .GetAll(A => A.ClinicId == ClinicId).Select(A => new AppointmentScheduleForShowDto()
+            List<AppointmentScheduleForShowDto> schedules = found.Select(A => new AppointmentScheduleForShowDto()
             {
                 Id = A.Id,
                 From = A.from,
@@ -34,6 +41,11 @@ namespace ScientificClinics.Web.Controllers
         [HttpGet]
         public IActionResult Create(int ClinicId)
         {
+            var denied = this.Denial(_AppointmentScheduleService.CanManageClinic(ClinicId, User.ToActor()));
+            if (denied != null)
+            {
+                return denied;
+            }
             ViewBag.ClinicId = ClinicId;
 
 
@@ -46,7 +58,12 @@ namespace ScientificClinics.Web.Controllers
             {
                 if (ModelState.IsValid)
                 {
-                    _AppointmentScheduleService.Create(schedule);
+                    var created = _AppointmentScheduleService.Create(schedule, User.ToActor());
+                    var denied = this.Denial(created);
+                    if (denied != null)
+                    {
+                        return denied;
+                    }
                     TempData["Success"] = "تم اضافة البيانات بنجاح";
 
                     return RedirectToAction(nameof(Get), new { ClinicId = schedule.ClinicId });
@@ -63,19 +80,12 @@ namespace ScientificClinics.Web.Controllers
         [HttpGet]
         public IActionResult Edit(int id)
         {
-           AppointmentSchedule schedule= _AppointmentScheduleService.GetById(id);
-            if (schedule == null)
+            var (access, appointmentScheduleDto) = _AppointmentScheduleService.GetForEdit(id, User.ToActor());
+            var denied = this.Denial(access);
+            if (denied != null)
             {
-                return NotFound();
+                return denied;
             }
-            AppointmentScheduleForAddDto appointmentScheduleDto = new AppointmentScheduleForAddDto()
-            {
-                Id=schedule.Id,
-                Day = schedule.day,
-                From = schedule.from,
-                To = schedule.to,
-                ClinicId=schedule.ClinicId
-            };
             return View(appointmentScheduleDto);
         }
         [HttpPost]
@@ -83,7 +93,12 @@ namespace ScientificClinics.Web.Controllers
         {
             if (ModelState.IsValid)
             {
-                _AppointmentScheduleService.Update(schedule);
+                var updated = _AppointmentScheduleService.Update(schedule, User.ToActor());
+                var denied = this.Denial(updated);
+                if (denied != null)
+                {
+                    return denied;
+                }
                 TempData["Success"] = "تم تحديث البيانات بنجاح";
 
                 return RedirectToAction(nameof(Get), new { ClinicId = schedule.ClinicId });
@@ -96,16 +111,15 @@ namespace ScientificClinics.Web.Controllers
         [HttpPost]
         public IActionResult Delete(int id)
         {
-           AppointmentSchedule  appointmentSchedule = _AppointmentScheduleService.GetById(id);
-            if (appointmentSchedule == null)
+            var (outcome, clinicId) = _AppointmentScheduleService.Delete(id, User.ToActor());
+            var denied = this.Denial(outcome);
+            if (denied != null)
             {
-                return NotFound();
+                return denied;
             }
-
-             _AppointmentScheduleService.Delete(id);
             TempData["Success"] = "تم حذف البيانات بنجاح";
 
-            return RedirectToAction(nameof(Get), new { ClinicId = appointmentSchedule.ClinicId });
+            return RedirectToAction(nameof(Get), new { ClinicId = clinicId });
 
         }
     }

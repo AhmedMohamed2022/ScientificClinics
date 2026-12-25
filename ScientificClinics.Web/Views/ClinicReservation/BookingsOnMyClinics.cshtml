@@ -102,7 +102,7 @@
                                     else
                                     {
                                         <td class="p-5 whitespace-nowrap text-sm leading-6 font-medium text-gray-900 ">
-                                            <button type="button" data-modal-target="course-modal" onclick="GetLink('@item.MeetingLink')" data-modal-toggle="course-modal" class="text-gray-900 bg-white hover:bg-gray-100 border border-gray-200 focus:ring-4 focus:outline-none focus:ring-gray-100 font-medium rounded-lg text-sm px-5 py-2.5 text-center inline-flex items-center dark:focus:ring-gray-600 dark:bg-gray-800 dark:border-gray-700 dark:text-white dark:hover:bg-gray-700">
+                                            <button type="button" data-modal-target="course-modal" data-link="@item.MeetingLink" onclick="GetLink(this.dataset.link)" data-modal-toggle="course-modal" class="text-gray-900 bg-white hover:bg-gray-100 border border-gray-200 focus:ring-4 focus:outline-none focus:ring-gray-100 font-medium rounded-lg text-sm px-5 py-2.5 text-center inline-flex items-center dark:focus:ring-gray-600 dark:bg-gray-800 dark:border-gray-700 dark:text-white dark:hover:bg-gray-700">
                                                 <svg class="w-4 h-4 me-2" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="currentColor" viewBox="0 0 24 24">
                                                     <path d="M17.5 3A3.5 3.5 0 0 0 14 7L8.1 9.8A3.5 3.5 0 0 0 2 12a3.5 3.5 0 0 0 6.1 2.3l6 2.7-.1.5a3.5 3.5 0 1 0 1-2.3l-6-2.7a3.5 3.5 0 0 0 0-1L15 9a3.5 3.5 0 0 0 6-2.4c0-2-1.6-3.5-3.5-3.5Z" />
                                                 </svg>
@@ -124,7 +124,7 @@
                                         <div id="dropdown-@item.Id" class="z-10 hidden bg-white divide-y divide-gray-100 rounded-lg shadow w-44 dark:bg-gray-700">
                                             <ul class="py-2 text-sm text-gray-700 dark:text-gray-200" aria-labelledby="dropdownDefaultButton">
                                                
-                                                @if (item.Approved == true)
+                                                @if (item.CanSetLink)
                                                 {
                                                     <li>
                                                         <button data-modal-target="popup-modal" data-modal-toggle="popup-modal" onclick="GetId(@item.Id)"
@@ -137,7 +137,7 @@
                                                 }
 
 
-                                                @if (item.MeetingLink != null && item.ClinicReservationStatus != "Confirmed")
+                                                @if (item.CanFinish)
                                                 {
                                                     <li>
 
@@ -150,7 +150,7 @@
 
                                                     </li>
                                                 }
-                                                @if (item.ClinicReservationStatus == "Pending")
+                                                @if (item.CanCancel)
                                                 {
                                                     
                                                     <li>
@@ -161,7 +161,7 @@
 
                                                     </li>
                                                 }
-                                                @if (item.Approved == null && item.ClinicReservationStatus != "Cancelled")
+                                                @if (item.CanAnswer)
                                                 {
                                                     <li>
                                                         <button type="button" data-modal-target="confirm-post-modal" data-modal-toggle="confirm-post-modal"

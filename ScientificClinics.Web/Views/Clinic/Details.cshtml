@@ -78,7 +78,10 @@
                     <div class="ms-4 font-medium dark:text-white">
                          <p>@Model.Researcher.ArName</p>
                         <div class="flex items-center text-sm text-gray-500 dark:text-gray-400">
-                            @Model.Researcher.Email
+                            @if (User.IsInRole("Admin") || User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value == Model.Researcher.Id)
+                            {
+                                <span>@Model.Researcher.Email</span>
+                            }
                         </div>
                     </div>
                     </a>
@@ -239,7 +242,10 @@
                 </a>
                 <div>
                     <p class="text-lg font-semibold text-gray-900 dark:text-white ms-2">@Model.Researcher.ArName</p>
-                    <p class="text-gray-500 dark:text-gray-400 ms-2">@Model.Researcher.Email</p>
+                    @if (User.IsInRole("Admin") || User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value == Model.Researcher.Id)
+                    {
+                        <p class="text-gray-500 dark:text-gray-400 ms-2">@Model.Researcher.Email</p>
+                    }
                 </div>
             </div>
         </div>
