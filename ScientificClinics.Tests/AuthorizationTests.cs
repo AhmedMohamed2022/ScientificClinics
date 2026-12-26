@@ -93,6 +93,7 @@ public class AuthorizationTests : AppTestBase
             ("/ClinicReservation/Finish2", new[] { ("Id", reservationId.ToString()) }),
             ("/ClinicReservation/Cancel1", new[] { ("Id", reservationId.ToString()) }),
             ("/ClinicReservation/Cancel2", new[] { ("Id", reservationId.ToString()) }),
+            ("/ClinicReservation/Leave", new[] { ("id", reservationId.ToString()), ("TakenTime", "1") }),
             ("/ClinicReservation/Rating", new[] { ("Id", reservationId.ToString()), ("Rating", "1") }),
             ("/User/Delete", new[] { ("userId", owner.Id) }),
         };
@@ -181,6 +182,7 @@ public class AuthorizationTests : AppTestBase
             AssertAccessDenied(await PostForm(who, "/ClinicReservation/Cancel2", ("Id", reservationId.ToString())), "Cancel2");
             AssertAccessDenied(await PostForm(who, "/ClinicReservation/Finish1", ("Id", reservationId.ToString())), "Finish1");
             AssertAccessDenied(await PostForm(who, "/ClinicReservation/Finish2", ("Id", reservationId.ToString())), "Finish2");
+            AssertAccessDenied(await PostForm(who, "/ClinicReservation/Leave", ("id", reservationId.ToString()), ("TakenTime", "1")), "Leave");
             AssertAccessDenied(await PostForm(who, "/ClinicCategory/Delete", ("id", "1")), "ClinicCategory/Delete");
             AssertAccessDenied(await PostForm(who, "/ClinicSubCategory/Delete", ("id", "1")), "ClinicSubCategory/Delete");
             AssertAccessDenied(await PostForm(who, "/User/Delete", ("userId", patient.Id)), "User/Delete");

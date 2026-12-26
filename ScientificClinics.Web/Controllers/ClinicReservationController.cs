@@ -191,6 +191,7 @@ namespace ScientificClinics.Web.Controllers
 
         }
 
+        // Unused by the UI; marks a booking completed WITHOUT moving money. Admin only until Phase 3 replaces it.
         [HttpPost]
         [Authorize]
         public async Task<IActionResult> CreateMeeting(CreateMeeting createMeeting)
