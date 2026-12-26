@@ -55,6 +55,7 @@ namespace ScientificClinics.Application.Dtos
             public bool CanRefund { get; set; }
             public bool CanSetLink { get; set; }
             public bool CanRate { get; set; }
+            public bool IsAgora { get; set; }
 
             public int Id { get; set; }
 

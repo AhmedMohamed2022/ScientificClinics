@@ -43,6 +43,12 @@ public class SqlServerAppFactory : WebApplicationFactory<Program>
         {
             foreach (var d in services.Where(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(ReminderService)).ToList())
                 services.Remove(d);
+            // Fake values so the room and token code can run. Never real credentials.
+            services.PostConfigure<ScientificClinics.Application.Options.AgoraOptions>(o =>
+            {
+                o.AppId = new string('a', 32);
+                o.AppCertificate = new string('b', 32);
+            });
         });
     }
 }

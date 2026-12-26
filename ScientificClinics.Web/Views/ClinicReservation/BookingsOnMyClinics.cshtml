@@ -94,7 +94,11 @@
                                             <p>فى انتظار المواقفة</p>
                                         }
                                     </td>
-                                    @if (@item.MeetingLink == null)
+                                    @if (item.IsAgora)
+                                    {
+                                        <td class="p-5 whitespace-nowrap text-sm leading-6 font-medium text-gray-900 "><a asp-controller="Meeting" asp-action="Room" asp-route-id="@item.Id" class="text-teal-500">دخول الاجتماع</a></td>
+                                    }
+                                    else if (item.MeetingLink == null)
                                     {
                                         <td class="p-5 whitespace-nowrap text-sm leading-6 font-medium text-gray-900 ">غير متاح</td>
 
@@ -133,6 +137,13 @@
 
                                                         </button>
                                                         
+                                                    </li>
+                                                    <li>
+                                                        <button type="button" data-modal-target="confirm-post-modal" data-modal-toggle="confirm-post-modal"
+                                                                data-confirm-post="@Url.Action("UseAgora", "ClinicReservation")" data-confirm-fields="Id=@item.Id"
+                                                                data-confirm-message="استخدام الاجتماع المدمج لهذا الحجز ؟" class="block px-4 py-2 hover:bg-gray-100 dark:hover:bg-gray-600 dark:hover:text-white w-full text-right">
+                                                            <i class="fa-solid fa-link text-purple-600"></i> اجتماع مدمج
+                                                        </button>
                                                     </li>
                                                 }
 
@@ -189,10 +200,6 @@
                                                         </button>
                                                     </li>
                                                 }
-                                               @*  <li>
-                                                    <a asp-action="Create" class="block px-4 py-2 hover:bg-gray-100 dark:hover:bg-gray-600 dark:hover:text-white"
-                                                       asp-controller="Meeting" asp-route-Id="@item.Id"><i class="fa-solid fa-link text-purple-600"></i>agora Meeting</a>
-                                                </li> *@
                                             </ul>
                                         </div>
                                         

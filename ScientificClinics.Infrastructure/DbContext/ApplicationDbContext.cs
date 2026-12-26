@@ -33,6 +33,8 @@ namespace ScientificClinics.Infrastructure
         protected override void OnModelCreating(ModelBuilder builder)
         {
             base.OnModelCreating(builder);
+            builder.Entity<Meeting>().HasOne(m => m.Reservation).WithOne()
+                .HasForeignKey<Meeting>(m => m.ReservationId).OnDelete(DeleteBehavior.Cascade);
 
             List<IdentityRole> roles = new List<IdentityRole>()
              {

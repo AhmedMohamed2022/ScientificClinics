@@ -28,6 +28,7 @@ namespace ScientificClinics.Application.ReminderService
                     using var scope = _scopeFactory.CreateScope();
                     var jobs = scope.ServiceProvider.GetRequiredService<IReservationJobs>();
                     await jobs.ExpireUnansweredAsync();
+                    await jobs.SettleAgoraAsync();
                     await jobs.SendRemindersAsync();
                 }
                 catch (Exception ex)

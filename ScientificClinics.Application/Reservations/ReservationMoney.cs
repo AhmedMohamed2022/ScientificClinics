@@ -57,7 +57,7 @@ namespace ScientificClinics.Application.Reservations
         }
 
         /// <summary>Open booking (as read) to Cancelled; a held amount goes back to the patient.</summary>
-        public static async Task<bool> CancelAsync(this ApplicationDbContext db, ClinicReservation read, bool? approved)
+        public static async Task<bool> CancelAsync(this ApplicationDbContext db, ClinicReservation read, bool? approved, bool unlessComplained = false)
         {
             int id = read.Id;
             bool? approvedAsRead = read.Approved;
@@ -67,7 +67,8 @@ namespace ScientificClinics.Application.Reservations
             await using var transaction = await db.Database.BeginTransactionAsync();
             int moved = await db.clinicReservation
                 .Where(r => r.Id == id && r.ClinicReservationStatus == ConstentData.ClinicReservationStatus.Pending
-                            && r.Approved == approvedAsRead && r.MoneyState == money)
+                            && r.Approved == approvedAsRead && r.MoneyState == money
+                            && (!unlessComplained || r.PatientComplaints == null || r.PatientComplaints == ""))
                 .ExecuteUpdateAsync(s => s
                     .SetProperty(r => r.ClinicReservationStatus, ConstentData.ClinicReservationStatus.Cancelled)
                     .SetProperty(r => r.Approved, approved)

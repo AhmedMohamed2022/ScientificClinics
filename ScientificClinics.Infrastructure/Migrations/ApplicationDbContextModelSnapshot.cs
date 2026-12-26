@@ -516,9 +516,6 @@ namespace ScientificClinics.Infrastructure.Migrations
                     b.Property<DateTime>("BookingDate")
                         .HasColumnType("datetime2");
 
-                    b.Property<string>("ChannelName")
-                        .HasColumnType("nvarchar(max)");
-
                     b.Property<int>("ClinicId")
                         .HasColumnType("int");
 
@@ -536,6 +533,17 @@ namespace ScientificClinics.Infrastructure.Migrations
 
                     b.Property<bool>("IsPaid")
                         .HasColumnType("bit");
+
+                    b.Property<string>("AgoraChannel")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<int>("MeetingProvider")
+                        .HasColumnType("int");
+
+                    b.Property<string>("MeetingUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
 
                     b.Property<int>("MoneyState")
                         .HasColumnType("int");
@@ -740,39 +748,22 @@ namespace ScientificClinics.Infrastructure.Migrations
 
             modelBuilder.Entity("ScientificClinics.Domain.Entities.Meeting", b =>
                 {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
+                    b.Property<int>("ReservationId")
                         .HasColumnType("int");
 
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
-
-                    b.Property<DateTime?>("GuastJointime")
+                    b.Property<DateTime?>("PatientJoinedAt")
                         .HasColumnType("datetime2");
 
-                    b.Property<string>("GuastUID")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<int>("GuastdelayInSeconds")
-                        .HasColumnType("int");
-
-                    b.Property<DateTime>("HosterJointime")
+                    b.Property<DateTime?>("PatientLeftAt")
                         .HasColumnType("datetime2");
 
-                    b.Property<string>("HosterUID")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
+                    b.Property<DateTime?>("ProviderJoinedAt")
+                        .HasColumnType("datetime2");
 
-                    b.Property<bool>("IsGuastLeave")
-                        .HasColumnType("bit");
+                    b.Property<DateTime?>("ProviderLeftAt")
+                        .HasColumnType("datetime2");
 
-                    b.Property<bool>("IsHosterLeave")
-                        .HasColumnType("bit");
-
-                    b.Property<string>("channel")
-                        .IsRequired()
-                        .HasColumnType("nvarchar(max)");
-
-                    b.HasKey("Id");
+                    b.HasKey("ReservationId");
 
                     b.ToTable("Meetings");
                 });
@@ -1031,6 +1022,17 @@ namespace ScientificClinics.Infrastructure.Migrations
                     b.Navigation("ClinicCategory");
 
                     b.Navigation("ClinicSubCategory");
+                });
+
+            modelBuilder.Entity("ScientificClinics.Domain.Entities.Meeting", b =>
+                {
+                    b.HasOne("ScientificClinics.Domain.Entities.ClinicReservation", "Reservation")
+                        .WithOne()
+                        .HasForeignKey("ScientificClinics.Domain.Entities.Meeting", "ReservationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Reservation");
                 });
 
             modelBuilder.Entity("ScientificClinics.Domain.Entities.ClinicReservation", b =>

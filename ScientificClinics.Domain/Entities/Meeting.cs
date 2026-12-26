@@ -1,23 +1,21 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
 
 namespace ScientificClinics.Domain.Entities
 {
+    /// <summary>
+    /// Attendance of one Agora booking. The row exists from the moment the provider chooses the built-in room,
+    /// and only bookings that have one are settled automatically. Times are in App:TimeZoneId.
+    /// </summary>
     public class Meeting
     {
-        public int Id { get; set; }
-        public string HosterUID { set; get; }
-        public string? GuastUID { set; get; }
-        public string channel { set; get; }
-        public DateTime HosterJointime { set; get; }
-        public DateTime? GuastJointime { set; get; }
+        [Key, DatabaseGenerated(DatabaseGeneratedOption.None)]
+        public int ReservationId { get; set; }
+        public DateTime? ProviderJoinedAt { get; set; }
+        public DateTime? ProviderLeftAt { get; set; }
+        public DateTime? PatientJoinedAt { get; set; }
+        public DateTime? PatientLeftAt { get; set; }
 
-        public int GuastdelayInSeconds { set; get; } = 0;
-        public bool IsHosterLeave { set; get; }
-        public bool IsGuastLeave { set; get; }=false;
-
+        public ClinicReservation? Reservation { get; set; }
     }
 }

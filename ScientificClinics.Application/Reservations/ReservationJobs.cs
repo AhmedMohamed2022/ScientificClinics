@@ -1,6 +1,7 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using ScientificClinics.Application.EmailService;
+using ScientificClinics.Domain.Entities;
 using ScientificClinics.Infrastructure;
 using ScientificClinics.Web.Helpers;
 
@@ -11,6 +12,12 @@ namespace ScientificClinics.Application.Reservations
     {
         /// <summary>Cancels requests nobody answered before their start time and returns the hold. Returns how many.</summary>
         Task<int> ExpireUnansweredAsync();
+
+        /// <summary>
+        /// Closes Agora bookings whose room has closed: the provider entered, so they are paid; otherwise the hold
+        /// goes back. A patient complaint leaves the booking for an admin.
+        /// </summary>
+        Task SettleAgoraAsync();
 
         /// <summary>Reminds both parties of accepted bookings that start within 24 hours.</summary>
         Task SendRemindersAsync();
@@ -56,6 +63,43 @@ namespace ScientificClinics.Application.Reservations
                 }
             }
             return expired;
+        }
+
+        public async Task SettleAgoraAsync()
+        {
+            DateTime now = _clock.Now;
+            DateOnly today = DateOnly.FromDateTime(now);
+            var candidates = await _db.clinicReservation.AsNoTracking()
+                .Include(r => r.Clinic).Include(r => r.PatientUser)
+                .Where(r => r.ClinicReservationStatus == ConstentData.ClinicReservationStatus.Pending && r.Approved == true
+                            && r.MeetingProvider == MeetingProvider.Agora && r.AppointmentDate <= today
+                            && (r.PatientComplaints == null || r.PatientComplaints == ""))
+                .ToListAsync();
+
+            foreach (var r in candidates)
+            {
+                if (now <= ReservationRules.RoomClosesAt(ReservationFacts.Of(r))) continue;
+                try
+                {
+                    Meeting? attendance = await _db.Meetings.AsNoTracking().FirstOrDefaultAsync(m => m.ReservationId == r.Id);
+                    if (attendance == null) continue;   // not tracked: left to the provider or an admin
+
+                    if (attendance.ProviderJoinedAt != null)
+                    {
+                        if (!await _db.CompleteAsync(r, r.Clinic!.ApplicationUserId!, byAdmin: false))
+                            _logger.LogWarning("Reservation {ReservationId} could not be settled; an admin should check it.", r.Id);
+                    }
+                    else if (await _db.CancelAsync(r, approved: true, unlessComplained: true))
+                    {
+                        await _email.SendEmail(r.PatientUser!.Email!, "temp3.html", r.PatientUser.ArName,
+                            $"تم الغاء حجزك فى العيادة {r.Clinic!.Name} واعادة المبلغ لعدم حضور مقدم الخدمة", "الغاء الحجز");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Settling reservation {ReservationId} failed.", r.Id);
+                }
+            }
         }
 
         public async Task SendRemindersAsync()

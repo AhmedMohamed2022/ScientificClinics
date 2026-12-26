@@ -8,6 +8,8 @@ using ScientificClinics.Application._ِAccountService;
 using ScientificClinics.Application.EmailService;
 using ScientificClinics.Application.ReminderService;
 using ScientificClinics.Application.Reservations;
+using ScientificClinics.Application.AgoraTokens;
+using ScientificClinics.Web.Services;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace ScientificClinics.Web.DependenyInjection
@@ -26,6 +28,7 @@ namespace ScientificClinics.Web.DependenyInjection
 
             services.AddScoped<IFileService, FileService>();
             services.AddScoped<IEmailService, EmailService>();
+            services.AddSingleton<IAgoraTokenService, AgoraTokenService>();
             services.AddSingleton(TimeProvider.System);
             services.AddSingleton<ClinicClock>();
             services.AddScoped<IReservationJobs, ReservationJobs>();

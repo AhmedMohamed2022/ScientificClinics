@@ -1,0 +1,56 @@
+﻿@using ScientificClinics.Application.Reservations
+@model RoomViewModel
+@{
+    ViewData["Title"] = "غرفة الاجتماع";
+    Layout = "_RoomLayout";
+    var room = Model.Room;
+    var back = room.IsProvider ? Url.Action("BookingsOnMyClinics", "ClinicReservation") : Url.Action("MyBookings", "ClinicReservation");
+}
+
+<div id="room" class="container text-center py-3"
+     data-state="@room.State" data-app-id="@Model.AppId" data-channel="@(room.State == RoomState.Open ? room.Channel : "")"
+     data-token="@Model.Token" data-uid="@room.Uid"
+     data-seconds-to-open="@room.SecondsToOpen" data-seconds-to-close="@room.SecondsToClose"
+     data-joined-url="@Url.Action("Joined", "Meeting", new { id = room.ReservationId })"
+     data-left-url="@Url.Action("Left", "Meeting", new { id = room.ReservationId })"
+     data-back-url="@back">
+    @Html.AntiForgeryToken()
+    <h4>@room.ClinicName</h4>
+    <p id="room-message" class="alert alert-warning d-none" role="alert"></p>
+
+    @if (room.State == RoomState.Open)
+    {
+        <p>الوقت المتبقي: <span id="countdown" dir="ltr"></span></p>
+        <button id="join-btn" type="button">دخول الاجتماع</button>
+        <div id="stream-wrapper">
+            <div id="video-streams"></div>
+            <div id="stream-controls">
+                <button id="leave-btn" type="button">مغادرة</button>
+                <button id="mic-btn" type="button">كتم الصوت</button>
+                <button id="camera-btn" type="button">ايقاف الكاميرا</button>
+                <button id="screen-btn" type="button">مشاركة الشاشة</button>
+            </div>
+        </div>
+    }
+    else if (room.State == RoomState.TooEarly)
+    {
+        <p>تفتح الغرفة قبل الموعد بعشر دقائق. تفتح بعد: <span id="countdown" dir="ltr"></span></p>
+    }
+    else if (room.State == RoomState.Closed)
+    {
+        <p>انتهى وقت هذا الاجتماع.</p>
+    }
+    else
+    {
+        <p>لا يوجد اجتماع مدمج متاح لهذا الحجز.</p>
+    }
+    <p><a href="@back">العودة الى الحجوزات</a></p>
+</div>
+
+@section Scripts {
+    @if (room.State == RoomState.Open)
+    {
+        <script src="~/js/AgoraRTC_N-4.23.0.js"></script>
+    }
+    <script src="~/js/meeting-room.js" asp-append-version="true"></script>
+}

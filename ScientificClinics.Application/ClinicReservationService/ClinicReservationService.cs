@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using ScientificClinics.Application.Options;
 using ScientificClinics.Application.Reservations;
 using ScientificClinics.Application._ِAccountService;
+using ScientificClinics.Application.AgoraTokens;
 using ScientificClinics.Application.AppointmentScheduleService;
 using ScientificClinics.Application.ClinicServices;
 using ScientificClinics.Application.Dtos;
@@ -39,11 +40,12 @@ namespace ScientificClinics.Application.ClinicReservationService
         private readonly ILogger<ClinicReservationService> _logger;
         private readonly ClinicClock _clock;
         private readonly AppOptions _app;
+        private readonly IAgoraTokenService _agora;
 
         public ClinicReservationService(IGenericRepository<ClinicReservation> ClinicReservationService
             , IUnitOfWork unitOfWork, ApplicationDbContext dbContext, IAppointmentScheduleService appointmentScheduleService
             , IFileService fileService,IAccountService accountService, IEmailService emailService, IClinicService clinicService,
-            ILogger<ClinicReservationService> logger, ClinicClock clock, IOptions<AppOptions> app
+            ILogger<ClinicReservationService> logger, ClinicClock clock, IOptions<AppOptions> app, IAgoraTokenService agora
           ) :base(dbContext)
         {
 
@@ -58,6 +60,7 @@ namespace ScientificClinics.Application.ClinicReservationService
             _logger = logger;
             _clock = clock;
             _app = app.Value;
+            _agora = agora;
             
 
 
@@ -330,24 +333,31 @@ namespace ScientificClinics.Application.ClinicReservationService
             return ActionOutcome.Success();
         }
 
-        // Provider only: adds the meeting link (or channel) to one of the bookings on THEIR clinic.
+        // Provider only: an external Zoom / Meet link for one of the bookings on THEIR clinic.
         public async Task<ActionOutcome> CreateMeeting(int Id, string Link, Actor actor)
         {
-            var (access, Reservation) = LoadFor(Id, actor, Role.Provider);
+            var (access, reservation) = LoadFor(Id, actor, Role.Provider);
             if (access != AccessResult.Ok)
             {
                 return ActionOutcome.FromAccess(access);
             }
-
-            if (!ReservationRules.CanSetMeeting(ReservationFacts.Of(Reservation!), _clock.Now))
+            if (!MeetingLinkPolicy.TryNormalize(Link, out string url))
             {
-                return ActionOutcome.Failure("يمكن اضافة رابط الاجتماع بعد قبول الحجز وقبل انتهاء موعده");
+                return ActionOutcome.Failure("يجب أن يكون الرابط عنوانًا صالحًا لاجتماع Zoom أو Google Meet.");
+            }
+            if (!ReservationRules.CanSetMeeting(ReservationFacts.Of(reservation!), _clock.Now))
+            {
+                return ActionOutcome.Failure("لا يمكن تغيير الاجتماع: يجب أن يكون الحجز مقبولا ولم ينته، ولا يتغير الاجتماع المدمج بعد فتح غرفته");
             }
 
             try
             {
-                Reservation!.ChannelName = Link;
-                _unitOfWork.SaveChanges();// Assuming SaveChangesAsync is implemented
+                reservation!.MeetingProvider = MeetingProvider.External;
+                reservation.MeetingUrl = url;
+                reservation.AgoraChannel = null;
+                var attendance = _dbContext.Meetings.FirstOrDefault(m => m.ReservationId == Id);
+                if (attendance != null) _dbContext.Meetings.Remove(attendance);
+                _unitOfWork.SaveChanges();
             }
             catch (Exception ex)
             {
@@ -355,15 +365,131 @@ namespace ScientificClinics.Application.ClinicReservationService
                 return ActionOutcome.Failure();
             }
 
-            // The meeting is saved at this point. A notification failure must never block or undo it.
-            await NotifyAsync("meeting link", Id, async () =>
-            {
-                string Link1 = _app.Url("/ClinicReservation/MyBookings");
-                return await _emailService.SendEmailTo(Reservation.PatientUser.Email, "ResearcherMsg.html", Reservation.PatientUser.ArName, Reservation.AppointmentDate,
-                    Reservation.startTime.ToString(), Reservation.endTime.ToString(), Link, Link1);
-            });
-
+            await NotifyMeetingAsync(reservation!, url);
             return ActionOutcome.Success();
+        }
+
+        // Provider only: use the built-in (Agora) room for this booking.
+        public async Task<ActionOutcome> UseAgora(int Id, Actor actor)
+        {
+            var (access, reservation) = LoadFor(Id, actor, Role.Provider);
+            if (access != AccessResult.Ok)
+            {
+                return ActionOutcome.FromAccess(access);
+            }
+            if (!_agora.IsConfigured)
+            {
+                return ActionOutcome.Failure("الاجتماع المدمج غير مفعل حاليا");
+            }
+            if (reservation!.MeetingProvider == MeetingProvider.Agora && ReservationRules.IsAccepted(ReservationFacts.Of(reservation)))
+            {
+                return ActionOutcome.Success();
+            }
+            ReservationFacts facts = ReservationFacts.Of(reservation);
+            DateTime now = _clock.Now;
+            if (!ReservationRules.CanSetMeeting(facts, now) || now >= ClinicClock.EndOf(facts.Date, facts.Start, facts.End))
+            {
+                return ActionOutcome.Failure("يمكن تفعيل الاجتماع المدمج بعد قبول الحجز وقبل انتهاء موعده");
+            }
+
+            try
+            {
+                reservation.MeetingProvider = MeetingProvider.Agora;
+                reservation.MeetingUrl = null;
+                reservation.AgoraChannel = $"sc-{Id}-{Guid.NewGuid():N}";
+                if (!_dbContext.Meetings.Any(m => m.ReservationId == Id))
+                {
+                    _dbContext.Meetings.Add(new Meeting { ReservationId = Id });
+                }
+                _unitOfWork.SaveChanges();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "UseAgora failed for reservation {ReservationId}.", Id);
+                return ActionOutcome.Failure();
+            }
+
+            await NotifyMeetingAsync(reservation, _app.Url($"/Meeting/Room/{Id}"));
+            return ActionOutcome.Success();
+        }
+
+        // Saved already. A notification failure must never block or undo it (D8).
+        private Task NotifyMeetingAsync(ClinicReservation reservation, string link) =>
+            NotifyAsync("meeting link", reservation.Id, () => _emailService.SendEmailTo(reservation.PatientUser.Email, "ResearcherMsg.html",
+                reservation.PatientUser.ArName, reservation.AppointmentDate, reservation.startTime.ToString(), reservation.endTime.ToString(),
+                link, _app.Url("/ClinicReservation/MyBookings")));
+
+        // What the room page may show. Patient or provider of this booking only (not even an admin).
+        public (AccessResult Access, MeetingRoom? Room) GetRoom(int id, Actor actor)
+        {
+            var (access, reservation) = LoadFor(id, actor, Role.Patient | Role.Provider);
+            if (access != AccessResult.Ok)
+            {
+                return (access, null);
+            }
+
+            bool isProvider = RoleOf(reservation!, actor).HasFlag(Role.Provider);
+            ReservationFacts facts = ReservationFacts.Of(reservation!);
+            DateTime now = _clock.Now;
+            DateTime opens = ReservationRules.RoomOpensAt(facts);
+            DateTime closes = ReservationRules.RoomClosesAt(facts);
+            RoomState state =
+                !ReservationRules.IsAccepted(facts) || reservation!.MeetingProvider != MeetingProvider.Agora || reservation.AgoraChannel == null ? RoomState.NotAvailable
+                : now < opens ? RoomState.TooEarly
+                : now >= closes ? RoomState.Closed
+                : RoomState.Open;
+
+            return (AccessResult.Ok, new MeetingRoom(
+                id, state, isProvider, reservation!.Clinic.Name, reservation.AgoraChannel ?? "",
+                isProvider ? MeetingRoom.ProviderUid : MeetingRoom.PatientUid,
+                (int)Math.Max(0, Math.Ceiling((opens - now).TotalSeconds)),
+                (int)Math.Max(0, (closes - now).TotalSeconds)));
+        }
+
+        // Attendance. Reported by the browser after it entered / left the channel.
+        public async Task<ActionOutcome> MarkAttendance(int id, bool joined, Actor actor)
+        {
+            var (access, room) = GetRoom(id, actor);
+            if (access != AccessResult.Ok)
+            {
+                return ActionOutcome.FromAccess(access);
+            }
+            if (joined && room!.State != RoomState.Open)
+            {
+                return ActionOutcome.Failure("غرفة الاجتماع غير مفتوحة");
+            }
+
+            try
+            {
+                DateTime now = _clock.Now;
+                if (joined && !_dbContext.Meetings.Any(m => m.ReservationId == id))
+                {
+                    _dbContext.Meetings.Add(new Meeting { ReservationId = id });
+                    _unitOfWork.SaveChanges();
+                }
+                // Each side updates only its own columns, so two people joining together cannot overwrite each other.
+                var row = _dbContext.Meetings.Where(m => m.ReservationId == id);
+                if (room!.IsProvider)
+                {
+                    if (joined)
+                        await row.ExecuteUpdateAsync(s => s.SetProperty(m => m.ProviderJoinedAt, m => m.ProviderJoinedAt ?? now).SetProperty(m => m.ProviderLeftAt, (DateTime?)null));
+                    else
+                        await row.Where(m => m.ProviderJoinedAt != null).ExecuteUpdateAsync(s => s.SetProperty(m => m.ProviderLeftAt, (DateTime?)now));
+                }
+                else
+                {
+                    if (joined)
+                        await row.ExecuteUpdateAsync(s => s.SetProperty(m => m.PatientJoinedAt, m => m.PatientJoinedAt ?? now).SetProperty(m => m.PatientLeftAt, (DateTime?)null));
+                    else
+                        await row.Where(m => m.PatientJoinedAt != null).ExecuteUpdateAsync(s => s.SetProperty(m => m.PatientLeftAt, (DateTime?)now));
+                }
+                return ActionOutcome.Success();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Saving attendance for reservation {ReservationId} failed.", id);
+                return ActionOutcome.Failure();
+            }
         }
 
         // Admin only. Every reservation of every user.
@@ -388,7 +514,7 @@ namespace ScientificClinics.Application.ClinicReservationService
                         AppointmentDate = R.AppointmentDate,
                         ReservationDate = R.BookingDate.ToString("dd-MM-yyyy"),
                         Time = $"من {R.startTime} - الى {R.endTime}",
-                        MeetingLink = R.ChannelName,
+                        MeetingLink = R.MeetingUrl,
                         Requester = R.PatientUser.ArName,
                         Researcher = R.Clinic.ApplicationUser.ArName,
                         Rating = R.Rating != null ? (int)R.Rating : 0,
@@ -398,13 +524,15 @@ namespace ScientificClinics.Application.ClinicReservationService
                     Facts = new ReservationFacts
                     {
                         Status = R.ClinicReservationStatus, Approved = R.Approved, Money = R.MoneyState, Date = R.AppointmentDate,
-                        Start = R.startTime, End = R.endTime, Rated = R.Rated, PatientComplaint = R.PatientComplaints
+                        Start = R.startTime, End = R.endTime, Rated = R.Rated, PatientComplaint = R.PatientComplaints, Meeting = R.MeetingProvider,
+                        ProviderAbsent = R.MeetingProvider == MeetingProvider.Agora && _dbContext.Meetings.Any(m => m.ReservationId == R.Id && m.ProviderJoinedAt == null)
                     }
                 }).ToList();
 
             return rows.Select(x =>
             {
-                x.Row.MeetingLink = MeetingLinkPolicy.Safe(x.Row.MeetingLink);
+                x.Row.IsAgora = x.Facts.Meeting == MeetingProvider.Agora && ReservationRules.IsAccepted(x.Facts);
+                x.Row.MeetingLink = x.Facts.Meeting == MeetingProvider.External ? MeetingLinkPolicy.Safe(x.Row.MeetingLink) : null;
                 x.Row.CanCancel = ReservationRules.IsOpen(x.Facts);
                 x.Row.CanFinish = ReservationRules.AdminCanFinish(x.Facts);
                 x.Row.CanRefund = ReservationRules.CanRefund(x.Facts);
@@ -450,7 +578,7 @@ namespace ScientificClinics.Application.ClinicReservationService
                         AppointmentDate = R.AppointmentDate,
                         ReservationDate = R.BookingDate.ToString("dd-MM-yyyy"),
                         Time = $"من {R.startTime} - الى {R.endTime}",
-                        MeetingLink = R.ChannelName,
+                        MeetingLink = R.MeetingUrl,
                         Requester = R.PatientUser.ArName,
                         Rated = R.Rated,
                         Approved = R.Approved
@@ -458,14 +586,16 @@ namespace ScientificClinics.Application.ClinicReservationService
                     Facts = new ReservationFacts
                     {
                         Status = R.ClinicReservationStatus, Approved = R.Approved, Money = R.MoneyState, Date = R.AppointmentDate,
-                        Start = R.startTime, End = R.endTime, Rated = R.Rated, PatientComplaint = R.PatientComplaints
+                        Start = R.startTime, End = R.endTime, Rated = R.Rated, PatientComplaint = R.PatientComplaints, Meeting = R.MeetingProvider,
+                        ProviderAbsent = R.MeetingProvider == MeetingProvider.Agora && _dbContext.Meetings.Any(m => m.ReservationId == R.Id && m.ProviderJoinedAt == null)
                     }
                 }).ToList();
 
             DateTime now = _clock.Now;
             return rows.Select(x =>
             {
-                x.Row.MeetingLink = MeetingLinkPolicy.Safe(x.Row.MeetingLink);
+                x.Row.IsAgora = x.Facts.Meeting == MeetingProvider.Agora && ReservationRules.IsAccepted(x.Facts);
+                x.Row.MeetingLink = x.Facts.Meeting == MeetingProvider.External ? MeetingLinkPolicy.Safe(x.Row.MeetingLink) : null;
                 x.Row.CanCancel = asProvider ? ReservationRules.ProviderCanCancel(x.Facts, now) : ReservationRules.PatientCanCancel(x.Facts, now);
                 x.Row.CanAnswer = asProvider && ReservationRules.CanAnswer(x.Facts, now);
                 x.Row.CanFinish = asProvider && ReservationRules.ProviderCanFinish(x.Facts, now);
@@ -499,10 +629,12 @@ namespace ScientificClinics.Application.ClinicReservationService
             {
                 return ActionOutcome.Failure("لا يمكن اغلاق حجز غير مقبول أو ملغى");
             }
+            facts.ProviderAbsent = reservation.MeetingProvider == MeetingProvider.Agora
+                && _dbContext.Meetings.Any(m => m.ReservationId == id && m.ProviderJoinedAt == null);
             if (!actor.IsAdmin && !ReservationRules.ProviderCanFinish(facts, _clock.Now))
             {
                 return ActionOutcome.Failure(string.IsNullOrEmpty(facts.PatientComplaint)
-                    ? "لا يمكن اغلاق الحجز قبل انتهاء موعده"
+                    ? "لا يمكن اغلاق الحجز قبل انتهاء موعده، ولا اغلاق اجتماع مدمج لم تدخل غرفته"
                     : "يوجد شكوى من طالب الخدمة، سيقوم الأدمن بمراجعتها");
             }
 

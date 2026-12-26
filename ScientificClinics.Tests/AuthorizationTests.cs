@@ -59,7 +59,7 @@ public class AuthorizationTests : AppTestBase
         "/AppointmentSchedule/Get?ClinicId=1", "/AppointmentSchedule/Create?ClinicId=1", "/AppointmentSchedule/Edit/1",
         "/User", "/User/Add", "/User/Edit?userId=x",
         "/Account/Profile?userId=x", "/Account/Edit?userId=x",
-        "/Meeting/Create/1", "/Meeting/Join?Id=1&channel=x",
+        "/Meeting/Room/1",
     };
 
     [Fact]
@@ -93,7 +93,6 @@ public class AuthorizationTests : AppTestBase
             ("/ClinicReservation/Finish2", new[] { ("Id", reservationId.ToString()) }),
             ("/ClinicReservation/Cancel1", new[] { ("Id", reservationId.ToString()) }),
             ("/ClinicReservation/Cancel2", new[] { ("Id", reservationId.ToString()) }),
-            ("/ClinicReservation/Leave", new[] { ("id", reservationId.ToString()), ("TakenTime", "1") }),
             ("/ClinicReservation/Rating", new[] { ("Id", reservationId.ToString()), ("Rating", "1") }),
             ("/User/Delete", new[] { ("userId", owner.Id) }),
         };
@@ -182,7 +181,6 @@ public class AuthorizationTests : AppTestBase
             AssertAccessDenied(await PostForm(who, "/ClinicReservation/Cancel2", ("Id", reservationId.ToString())), "Cancel2");
             AssertAccessDenied(await PostForm(who, "/ClinicReservation/Finish1", ("Id", reservationId.ToString())), "Finish1");
             AssertAccessDenied(await PostForm(who, "/ClinicReservation/Finish2", ("Id", reservationId.ToString())), "Finish2");
-            AssertAccessDenied(await PostForm(who, "/ClinicReservation/Leave", ("id", reservationId.ToString()), ("TakenTime", "1")), "Leave");
             AssertAccessDenied(await PostForm(who, "/ClinicCategory/Delete", ("id", "1")), "ClinicCategory/Delete");
             AssertAccessDenied(await PostForm(who, "/ClinicSubCategory/Delete", ("id", "1")), "ClinicSubCategory/Delete");
             AssertAccessDenied(await PostForm(who, "/User/Delete", ("userId", patient.Id)), "User/Delete");
@@ -363,11 +361,11 @@ public class AuthorizationTests : AppTestBase
 
         AssertAccessDenied(await PostForm(stranger.Client, "/ClinicReservation/CreateMeeting", ("Id", id.ToString()), ("Link", link)), "stranger adds link");
         AssertAccessDenied(await PostForm(patient.Client, "/ClinicReservation/CreateMeeting", ("Id", id.ToString()), ("Link", link)), "patient adds link");
-        Assert.Null(Reservation(id).ChannelName);
+        Assert.Null(Reservation(id).MeetingUrl);
 
         var ok = await PostForm(provider.Client, "/ClinicReservation/CreateMeeting", ("Id", id.ToString()), ("Link", link));
         Assert.Equal(HttpStatusCode.Redirect, ok.StatusCode);
-        Assert.Equal(link, Reservation(id).ChannelName);   // D8: saved although the patient e-mail cannot be sent
+        Assert.Equal(link, Reservation(id).MeetingUrl);   // D8: saved although the patient e-mail cannot be sent
     }
 
     [Fact]
@@ -544,16 +542,4 @@ public class AuthorizationTests : AppTestBase
     }
 
     // ------------------------------------------------------------------ the Meeting pages that still exist until Phase 3
-
-    [Fact]
-    public async Task Meeting_create_and_join_are_refused_to_people_who_are_not_in_the_booking()
-    {
-        var (provider, patient, stranger, _, id) = await Booking();
-        // Agora is not configured in tests, so the allowed path answers 503; a stranger must be refused BEFORE or INSTEAD of that,
-        // and nothing may be written either way.
-        var res = await stranger.Client.GetAsync("/Meeting/Join?Id=" + id + "&channel=x");
-        Assert.True(res.StatusCode is HttpStatusCode.ServiceUnavailable or HttpStatusCode.Redirect, $"got {(int)res.StatusCode}");
-        if (res.StatusCode == HttpStatusCode.Redirect) AssertAccessDenied(res, "Meeting/Join");
-        Assert.Null(Reservation(id).ChannelName);
-    }
 }

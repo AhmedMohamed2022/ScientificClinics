@@ -191,7 +191,21 @@ namespace ScientificClinics.Web.Controllers
 
         }
 
-        // Unused by the UI; marks a booking completed WITHOUT moving money. Admin only until Phase 3 replaces it.
+        // Provider of this booking only (checked in the service).
+        [HttpPost]
+        [Authorize]
+        public async Task<IActionResult> UseAgora(int Id)
+        {
+            var outcome = await _clinicReservationService.UseAgora(Id, User.ToActor());
+            var denied = this.Denial(outcome);
+            if (denied != null)
+            {
+                return denied;
+            }
+            TempData[outcome.Succeeded ? "Success" : "Error"] = outcome.Succeeded ? "تم تفعيل الاجتماع المدمج" : outcome.Message ?? "عذرا لم يتم تفعيل الاجتماع";
+            return RedirectToAction(nameof(BookingsOnMyClinics));
+        }
+
         [HttpPost]
         [Authorize]
         public async Task<IActionResult> CreateMeeting(CreateMeeting createMeeting)

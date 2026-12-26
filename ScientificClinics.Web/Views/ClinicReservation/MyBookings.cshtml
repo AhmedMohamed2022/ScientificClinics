@@ -118,7 +118,11 @@
                                             <p>فى انتظار المواقفة</p>
                                         }
                                     </td>
-                                    @if (@item.MeetingLink == null)
+                                    @if (item.IsAgora)
+                                    {
+                                        <td class="p-5 whitespace-nowrap text-sm leading-6 font-medium text-gray-900 "><a asp-controller="Meeting" asp-action="Room" asp-route-id="@item.Id" class="text-teal-500">دخول الاجتماع</a></td>
+                                    }
+                                    else if (item.MeetingLink == null)
                                     {
                                         <td class="p-5 whitespace-nowrap text-sm leading-6 font-medium text-gray-900 ">غير متاح</td>
 
@@ -147,25 +151,23 @@
                                         <!-- Dropdown menu -->
                                         <div id="dropdown-@item.Id" class="z-10 hidden bg-white divide-y divide-gray-100 rounded-lg shadow w-44 dark:bg-gray-700">
                                             <ul class="py-2 text-sm text-gray-700 dark:text-gray-200" aria-labelledby="dropdownDefaultButton">
-                                                    @if (item.ClinicReservationStatus != "Confirmed" && item.MeetingLink != null)
+                                                    @if (item.IsAgora)
                                                     {
                                                     <li>
-
-                                                        <a class="block px-4 py-2 hover:bg-gray-100 dark:hover:bg-gray-600 dark:hover:text-white" target="_blank" href="@item.MeetingLink">
-                                                            <i class="fa-solid fa-arrow-right-to-bracket text-green-500"></i>انضمام
+                                                        <a asp-controller="Meeting" asp-action="Room" asp-route-id="@item.Id" class="block px-4 py-2 hover:bg-gray-100 dark:hover:bg-gray-600 dark:hover:text-white">
+                                                            <i class="fa-solid fa-arrow-right-to-bracket text-green-500"></i> دخول الاجتماع
                                                         </a>
                                                     </li>
-
-                                                   @*  <li>
-                                                        <a asp-action="Join" class="block px-4 py-2 hover:bg-gray-100 dark:hover:bg-gray-600 dark:hover:text-white"
-                                                           asp-controller="Meeting"
-                                                           asp-route-Id="@item.Id" asp-route-channel="@item.MeetingLink">
-                                                            <i class="fa-solid fa-arrow-right-to-bracket text-green-500"></i> Agora join
-
-                                                        </a>
-                                                    </li> *@
                                                     }
-                                               
+                                                    else if (item.ClinicReservationStatus != "Confirmed" && item.MeetingLink != null)
+                                                    {
+                                                    <li>
+                                                        <a class="block px-4 py-2 hover:bg-gray-100 dark:hover:bg-gray-600 dark:hover:text-white" target="_blank" rel="noopener noreferrer" href="@item.MeetingLink">
+                                                            <i class="fa-solid fa-arrow-right-to-bracket text-green-500"></i> انضمام
+                                                        </a>
+                                                    </li>
+                                                    }
+
                                                 @if (item.CanRate)
                                                 {
 

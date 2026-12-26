@@ -1,4 +1,5 @@
-﻿using ScientificClinics.Application.Dtos;
+﻿using ScientificClinics.Application.Reservations;
+using ScientificClinics.Application.Dtos;
 using ScientificClinics.Application.Security;
 using ScientificClinics.Domain.Entities;
 using ScientificClinics.Domain.Interfaces;
@@ -47,6 +48,9 @@ namespace ScientificClinics.Application.ClinicReservationService
         public int GetNewReservation(string userId);
         /// <summary>Provider of the reservation only.</summary>
          public Task<ActionOutcome> CreateMeeting(int Id, string MeetingLink, Actor actor);
+        public Task<ActionOutcome> UseAgora(int Id, Actor actor);
+        public (AccessResult Access, MeetingRoom? Room) GetRoom(int id, Actor actor);
+        public Task<ActionOutcome> MarkAttendance(int id, bool joined, Actor actor);
         public int CalcMiSeconds(DateTime Appointmenttime);
         public ClinicReservation getReservation(int Id);
         /// <summary>Provider of the reservation, or Admin. Money moves in one transaction; e-mails are sent after the commit.</summary>

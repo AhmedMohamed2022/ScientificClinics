@@ -14,11 +14,14 @@ namespace ScientificClinics.Application.Reservations
         public TimeOnly End { get; set; }
         public bool Rated { get; set; }
         public string? PatientComplaint { get; set; }
+        public MeetingProvider Meeting { get; set; }
+        /// <summary>Attendance is tracked for this booking and the provider has not entered the room.</summary>
+        public bool ProviderAbsent { get; set; }
 
         public static ReservationFacts Of(ClinicReservation r) => new()
         {
             Status = r.ClinicReservationStatus, Approved = r.Approved, Money = r.MoneyState, Date = r.AppointmentDate,
-            Start = r.startTime, End = r.endTime, Rated = r.Rated, PatientComplaint = r.PatientComplaints
+            Start = r.startTime, End = r.endTime, Rated = r.Rated, PatientComplaint = r.PatientComplaints, Meeting = r.MeetingProvider
         };
     }
 
@@ -47,14 +50,19 @@ namespace ScientificClinics.Application.Reservations
         public static bool ProviderCanCancel(ReservationFacts f, DateTime now) => IsOpen(f) && now < Start(f);
 
         public static bool ProviderCanFinish(ReservationFacts f, DateTime now) =>
-            IsAccepted(f) && now >= End(f) && string.IsNullOrEmpty(f.PatientComplaint);
+            IsAccepted(f) && now >= End(f) && string.IsNullOrEmpty(f.PatientComplaint) && !f.ProviderAbsent;
 
         public static bool AdminCanFinish(ReservationFacts f) => IsAccepted(f);
 
         public static bool CanRefund(ReservationFacts f) =>
             f.Status == ConstentData.ClinicReservationStatus.Confirmed && f.Money == MoneyState.Released;
 
-        public static bool CanSetMeeting(ReservationFacts f, DateTime now) => IsAccepted(f) && now <= End(f) + JoinGrace;
+        public static DateTime RoomOpensAt(ReservationFacts f) => Start(f) - JoinGrace;
+        public static DateTime RoomClosesAt(ReservationFacts f) => End(f) + JoinGrace;
+
+        // Once an Agora room has opened the meeting type is locked, so a provider cannot switch away to avoid the no-show refund.
+        public static bool CanSetMeeting(ReservationFacts f, DateTime now) =>
+            IsAccepted(f) && now <= RoomClosesAt(f) && !(f.Meeting == MeetingProvider.Agora && now >= RoomOpensAt(f));
 
         public static bool CanRate(ReservationFacts f) => f.Status == ConstentData.ClinicReservationStatus.Confirmed && !f.Rated;
     }
